@@ -1,0 +1,6 @@
+{
+  "name": "Anasam Factory Manager",
+  "description": "Operations, raw material tracking, production yield, packing wages, dispatch reconciliation, expense governance, and financial reporting prototype for Nigerian sachet water factories.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

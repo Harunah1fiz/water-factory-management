@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    color: #0b1e36;
+    background-color: #eef6fb;
+    min-height: 100vh;
+  }
+
+  /* Ensure numeric columns and metrics align cleanly */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle iOS liquid-glass water ambient canvas */
+.Anasam-bg {
+  background-color: #eef6fb;
+  background-image:
+    radial-gradient(at 12% 8%, rgba(56, 189, 248, 0.14) 0px, transparent 48%),
+    radial-gradient(at 88% 14%, rgba(14, 165, 233, 0.11) 0px, transparent 45%),
+    radial-gradient(at 52% 92%, rgba(20, 184, 166, 0.08) 0px, transparent 50%),
+    linear-gradient(180deg, #f3f9fd 0%, #eaf3fa 52%, #f5fafe 100%);
+}
+
+/* Liquid glass cards for KPIs, headers, and navigation surfaces */
+.glass-panel {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.84) 0%, rgba(244, 250, 255, 0.74) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 10px 30px -10px rgba(11, 30, 54, 0.06),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
+}
+
+/* High-legibility opaque glass surface for dense tables, ledgers, and forms */
+.data-surface {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(14, 116, 144, 0.12);
+  box-shadow: 0 4px 20px -6px rgba(11, 30, 54, 0.05);
+}
+
+/* Active liquid-blue navigation highlight */
+.glass-nav-active {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.94) 0%, rgba(14, 165, 233, 0.88) 100%);
+  color: #ffffff;
+  box-shadow:
+    0 6px 16px -4px rgba(2, 132, 199, 0.35),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Print optimizations for financial reports */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .Anasam-bg {
+    background: #ffffff !important;
+  }
+  .glass-panel,
+  .data-surface {
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+}
