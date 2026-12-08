@@ -39,7 +39,7 @@ const ROLE_OPTIONS: { role: UserRole; label: string; department: string }[] = [
 ];
 
 export const StaffPage: React.FC = () => {
-  const { state, activeUser, switchActiveUser, saveStaffMember } = useFactory();
+  const { activeUser } = useFactory();
 
   const [backendStaff, setBackendStaff] = useState<StaffMember[]>([]);
   const [loadingStaff, setLoadingStaff] = useState(true);
@@ -75,6 +75,8 @@ export const StaffPage: React.FC = () => {
   const [role, setRole] = useState<UserRole>("supervisor");
   const [phone, setPhone] = useState("+234 80");
   const [email, setEmail] = useState("");
+  const [loginUsername, setLoginUsername] = useState("");
+  const [initialPassword, setInitialPassword] = useState("");
   const [status, setStatus] = useState<"active" | "on_leave">("active");
 
   const openAdd = () => {
@@ -83,6 +85,8 @@ export const StaffPage: React.FC = () => {
     setRole("supervisor");
     setPhone("+234 80");
     setEmail("");
+    setLoginUsername("");
+    setInitialPassword("");
     setStatus("active");
     setModalOpen(true);
   };
@@ -121,7 +125,7 @@ export const StaffPage: React.FC = () => {
     alert("Failed to delete staff member.");
   }
   }
-  const displayedStaff = [...state.staff, ...backendStaff];
+  const displayedStaff = backendStaff;
 
   return (
     <div className="space-y-6">
@@ -133,14 +137,9 @@ export const StaffPage: React.FC = () => {
           </div>
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Staff Directory &amp; UI Role Simulation
+              Staff Directory &amp; User Accounts
             </h2>
-            <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-              Role switching in this prototype demonstrates operational
-              workflows (such as separation of duties in Expense Approvals) for
-              UI evaluation only — final authentication and permissions will be
-              enforced server-side in Django.
-            </p>
+            <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">Manage linked staff profiles and the login accounts used to access factory records.</p>
           </div>
         </div>
 
@@ -451,28 +450,7 @@ export const StaffPage: React.FC = () => {
       email.trim() ||
       `${name.trim().toLowerCase().replace(/\s+/g, ".")}@Anasamng.demo`;
 
-      const existingDemoStaff = state.staff.find((s) => s.id === editingId);
-
       const existingBackendStaff = backendStaff.find((s)=> s.id === editingId)
-
-    // Handle editing an existing database record separately.
-    if (editingId && existingDemoStaff) {
-        saveStaffMember({
-          id: editingId,
-          name: name.trim(),
-          role,
-          roleLabel: roleMeta.label,
-          department: roleMeta.department,
-          phone: phone.trim(),
-          email: emailValue,
-          status,
-          joinedDate: existingDemoStaff.joinedDate,
-          avatarUrl: existingDemoStaff.avatarUrl,
-        });
-
-    setModalOpen(false);
-      return;
-    }
 
     // Editing an staff stored in django
     if (editingId && existingBackendStaff) {
@@ -528,7 +506,7 @@ export const StaffPage: React.FC = () => {
         status,
         joined_date: "2026-10-30",
         avatar_url: "",
-      });
+      }, { username: loginUsername.trim(), password: initialPassword });
 
       // Convert Django's response into React's staff format.
       const convertedStaff = convertApiStaffToFrontend(newStaff);
@@ -628,6 +606,18 @@ export const StaffPage: React.FC = () => {
       className="w-full px-3 py-2 rounded-xl border border-slate-200"
     />
   </div>
+
+  {!editingId && <div className="grid grid-cols-2 gap-3">
+    <div>
+      <label className="block font-medium text-slate-700 mb-1">Login Username</label>
+      <input type="text" autoComplete="off" value={loginUsername} onChange={(e) => setLoginUsername(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" required />
+    </div>
+    <div>
+      <label className="block font-medium text-slate-700 mb-1">Initial Password</label>
+      <input type="password" autoComplete="new-password" minLength={12} value={initialPassword} onChange={(e) => setInitialPassword(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" required />
+    </div>
+    <p className="col-span-2 text-[11px] text-slate-500">Set a unique username and a password of at least 12 characters. Share the credentials securely with the staff member.</p>
+  </div>}
 
   <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
     <button

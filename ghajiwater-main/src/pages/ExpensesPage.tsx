@@ -1,17 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Download,
   Eye,
   FileText,
   Plus,
   Search,
   ShieldAlert,
-  XCircle,
 } from 'lucide-react';
 import { useFactory } from '../context/FactoryContext';
-import { ExpenseRecord, ExpenseStatus } from '../types';
+import { ExpenseRecord } from '../types';
 import { analyzeExpenseAnomalies } from '../utils/accounting';
 import {
   exportRowsToCsv,
@@ -23,26 +21,21 @@ import { Modal } from '../components/ui/Modal';
 export const ExpensesPage: React.FC = () => {
   const {
     state,
-    activeUser,
     focusedRecordId,
     clearFocusedRecord,
     setQuickModal,
-    approveOrRejectExpense,
     markExpensePaid,
   } = useFactory();
 
-  const [activeTab, setActiveTab] = useState<'register' | 'approvals' | 'fraud'>(
+  const [activeTab, setActiveTab] = useState<'register' | 'fraud'>(
     'register'
   );
-  const [queueFilter, setQueueFilter] = useState<'all' | ExpenseStatus>('pending');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [search, setSearch] = useState('');
 
   const [selectedExpense, setSelectedExpense] = useState<ExpenseRecord | null>(
     null
   );
-  const [rejectReason, setRejectReason] = useState('');
-  const [showRejectBox, setShowRejectBox] = useState(false);
 
   useEffect(() => {
     if (focusedRecordId) {
@@ -63,14 +56,13 @@ export const ExpensesPage: React.FC = () => {
     [state.expenses, state.settings.highFuelAlertThreshold]
   );
 
-  const counts = useMemo(() => {
-    return {
-      pending: state.expenses.filter((e) => e.status === 'pending').length,
-      approved: state.expenses.filter((e) => e.status === 'approved').length,
-      rejected: state.expenses.filter((e) => e.status === 'rejected').length,
+  const counts = useMemo(
+    () => ({
       paid: state.expenses.filter((e) => e.status === 'paid').length,
-    };
-  }, [state.expenses]);
+      recorded: state.expenses.filter((e) => e.status !== 'paid').length,
+    }),
+    [state.expenses]
+  );
 
   const filteredRegister = useMemo(() => {
     return state.expenses.filter((e) => {
@@ -88,12 +80,6 @@ export const ExpensesPage: React.FC = () => {
     });
   }, [state.expenses, categoryFilter, search]);
 
-  const filteredQueue = useMemo(() => {
-    return state.expenses.filter((e) =>
-      queueFilter === 'all' ? true : e.status === queueFilter
-    );
-  }, [state.expenses, queueFilter]);
-
   // Keep selectedExpense synchronized with state updates
   const liveSelectedExpense = useMemo(() => {
     if (!selectedExpense) return null;
@@ -108,16 +94,15 @@ export const ExpensesPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="glass-panel rounded-2xl p-5">
           <div className="text-xs font-medium text-slate-500">
-            Pending Approvals
+            Recorded Expenses
           </div>
           <div className="text-2xl font-bold font-mono text-amber-700 mt-1">
-            {counts.pending}
+            {counts.recorded}
           </div>
           <div className="text-xs text-slate-500 mt-2">
             Totaling{' '}
             {formatNaira(
               state.expenses
-                .filter((e) => e.status === 'pending')
                 .reduce((s, e) => s + e.amount, 0)
             )}
           </div>
@@ -125,13 +110,13 @@ export const ExpensesPage: React.FC = () => {
 
         <div className="glass-panel rounded-2xl p-5">
           <div className="text-xs font-medium text-slate-500">
-            Approved (Awaiting Payout)
+            Recorded (Unpaid)
           </div>
           <div className="text-2xl font-bold font-mono text-sky-700 mt-1">
-            {counts.approved}
+            {counts.recorded}
           </div>
           <div className="text-xs text-slate-500 mt-2">
-            Ready for Accountant disbursement
+            Expense records not marked paid
           </div>
         </div>
 
@@ -153,7 +138,7 @@ export const ExpensesPage: React.FC = () => {
 
         <div className="glass-panel rounded-2xl p-5">
           <div className="text-xs font-medium text-slate-500">
-            Governance Review Flags
+            Spending Review Flags
           </div>
           <div className="text-2xl font-bold font-mono text-red-700 mt-1">
             {anomalies.length}
@@ -184,17 +169,6 @@ export const ExpensesPage: React.FC = () => {
               }`}
             >
               Expense Register ({state.expenses.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('approvals')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === 'approvals'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Approval Queue ({counts.pending} pending)
             </button>
             <button
               type="button"
@@ -313,7 +287,7 @@ export const ExpensesPage: React.FC = () => {
                       key={exp.id}
                       onClick={() => {
                         setSelectedExpense(exp);
-                        setShowRejectBox(false);
+
                       }}
                       className="hover:bg-sky-50/40 cursor-pointer"
                     >
@@ -344,15 +318,10 @@ export const ExpensesPage: React.FC = () => {
                         <span
                           className={`font-semibold ${
                             exp.status === 'paid'
-                              ? 'text-teal-700'
-                              : exp.status === 'approved'
-                              ? 'text-sky-700'
-                              : exp.status === 'rejected'
-                              ? 'text-red-700'
-                              : 'text-amber-700'
+                              ? 'text-teal-700' : 'text-slate-600'
                           }`}
                         >
-                          {exp.status}
+                          {exp.status === 'paid' ? 'Paid' : 'Recorded'}
                         </span>
                       </td>
                       <td className="py-3 pl-3 text-right">
@@ -368,145 +337,6 @@ export const ExpensesPage: React.FC = () => {
           </>
         )}
 
-        {/* TAB 2: DEDICATED APPROVAL QUEUE */}
-        {activeTab === 'approvals' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100">
-                {(
-                  [
-                    { id: 'pending', label: `Pending (${counts.pending})` },
-                    { id: 'approved', label: `Approved (${counts.approved})` },
-                    { id: 'paid', label: `Paid (${counts.paid})` },
-                    { id: 'rejected', label: `Rejected (${counts.rejected})` },
-                    { id: 'all', label: 'All' },
-                  ] as const
-                ).map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setQueueFilter(st.id)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
-                      queueFilter === st.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-              <div className="text-xs text-slate-500">
-                Active Reviewer: <strong>{activeUser.name}</strong> (
-                {activeUser.roleLabel}) · Self-approval is strictly blocked.
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredQueue.map((exp) => {
-                const isSelfSubmitted = exp.submittedById === activeUser.id;
-                return (
-                  <div
-                    key={exp.id}
-                    className="p-4 rounded-2xl border border-slate-200/90 bg-white flex flex-col justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-mono font-semibold text-sky-700">
-                            {exp.reference} · {formatLagosDate(exp.date)}
-                          </div>
-                          <h4 className="text-sm font-bold text-slate-900 mt-0.5">
-                            {exp.description}
-                          </h4>
-                        </div>
-                        <div className="text-base font-bold font-mono text-slate-900 shrink-0">
-                          {formatNaira(exp.amount)}
-                        </div>
-                      </div>
-
-                      <div className="mt-2 text-xs text-slate-600 space-y-1">
-                        <div>
-                          Category: <strong>{exp.category}</strong> · Vendor:{' '}
-                          <strong>{exp.recipient}</strong>
-                        </div>
-                        <div>
-                          Submitted by: <strong>{exp.submittedByName}</strong> ·
-                          Receipt:{' '}
-                          <span className="font-mono">
-                            {exp.hasReceipt ? exp.receiptReference : 'Missing'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {isSelfSubmitted && exp.status === 'pending' && (
-                        <div className="mt-2.5 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
-                          Submitted by your active profile ({activeUser.name}).
-                          Switch role in the header to test independent sign-off.
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedExpense(exp);
-                          setShowRejectBox(false);
-                        }}
-                        className="text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
-                      >
-                        Inspect Voucher &amp; Receipt →
-                      </button>
-
-                      <div className="flex items-center gap-2">
-                        {exp.status === 'pending' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedExpense(exp);
-                                setShowRejectBox(true);
-                              }}
-                              className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
-                            >
-                              Reject
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                approveOrRejectExpense(exp.id, 'approved')
-                              }
-                              className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg cursor-pointer"
-                            >
-                              Approve
-                            </button>
-                          </>
-                        )}
-                        {exp.status === 'approved' && (
-                          <button
-                            type="button"
-                            onClick={() => markExpensePaid(exp.id)}
-                            className="px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg cursor-pointer"
-                          >
-                            Mark Paid
-                          </button>
-                        )}
-                        {(exp.status === 'paid' || exp.status === 'rejected') && (
-                          <span className="text-xs font-semibold capitalize text-slate-500">
-                            {exp.status}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: FRAUD PREVENTION & ANOMALY REVIEW */}
         {activeTab === 'fraud' && (
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-sky-50/75 border border-sky-200/80 text-xs text-slate-700 flex items-start gap-3">
@@ -549,18 +379,18 @@ export const ExpensesPage: React.FC = () => {
                         >
                           {flag.classification}
                         </span>
-                        <span aria-hidden="true">·</span>
+                        <span aria-hidden="true">?</span>
                         <span className="font-mono font-semibold text-slate-800">
                           {flag.expenseRef}
                         </span>
-                        <span aria-hidden="true">·</span>
+                        <span aria-hidden="true">?</span>
                         <span className="text-slate-600">
                           Submitted by {flag.submittedBy} on{' '}
                           {formatLagosDate(flag.date)}
                         </span>
                       </div>
                       <h4 className="text-sm font-bold text-slate-900">
-                        {flag.title} — {formatNaira(flag.amount)}
+                        {flag.title} ? {formatNaira(flag.amount)}
                       </h4>
                       <p className="text-xs text-slate-600">{flag.explanation}</p>
                     </div>
@@ -570,7 +400,7 @@ export const ExpensesPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setSelectedExpense(exp);
-                          setShowRejectBox(false);
+
                         }}
                         className="px-4 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shrink-0 cursor-pointer whitespace-nowrap"
                       >
@@ -585,12 +415,12 @@ export const ExpensesPage: React.FC = () => {
         )}
       </div>
 
-      {/* Expense Detail, Receipt Preview & Approval Modal */}
+      {/* Expense Detail and Receipt Modal */}
       <Modal
         open={Boolean(liveSelectedExpense)}
         onClose={() => setSelectedExpense(null)}
-        title={`Expense Voucher · ${liveSelectedExpense?.reference || ''}`}
-        subtitle={`${liveSelectedExpense?.category || ''} · Status: ${
+        title={`Expense Voucher ? ${liveSelectedExpense?.reference || ''}`}
+        subtitle={`${liveSelectedExpense?.category || ''} ? Status: ${
           liveSelectedExpense?.status.toUpperCase() || ''
         }`}
         maxWidthClass="max-w-2xl"
@@ -688,133 +518,18 @@ export const ExpensesPage: React.FC = () => {
                         No Physical/Digital Receipt Attached
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        Request vendor paper slip before approving payout.
+                        Keep a copy of the receipt with the expense records.
                       </p>
                     </div>
                   )}
                 </div>
 
-                {liveSelectedExpense.rejectionReason && (
-                  <div className="mt-3 p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800">
-                    <strong>Rejection Reason:</strong>{' '}
-                    {liveSelectedExpense.rejectionReason}
-                  </div>
-                )}
               </div>
             </div>
 
-            {/* Approval Audit History */}
-            <div>
-              <div className="text-slate-500 font-semibold mb-1.5">
-                Approval &amp; Audit History
-              </div>
-              <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
-                {liveSelectedExpense.history.map((h, i) => (
-                  <div
-                    key={i}
-                    className="px-3.5 py-2 bg-white flex items-center justify-between"
-                  >
-                    <span>
-                      <strong className="capitalize">{h.action}</strong> by{' '}
-                      {h.actorName} ({h.actorRole})
-                      {h.note && (
-                        <span className="text-slate-500"> — &ldquo;{h.note}&rdquo;</span>
-                      )}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {h.date}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Reject Reason Input */}
-            {showRejectBox && liveSelectedExpense.status === 'pending' && (
-              <div className="p-3.5 rounded-xl bg-red-50/70 border border-red-200 space-y-2">
-                <label className="block font-semibold text-red-900">
-                  Enter Rejection Reason
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Duplicate receipt ref RCP-ARD-7721 already paid on Oct 24"
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-white rounded-lg border border-red-200"
-                />
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowRejectBox(false)}
-                    className="px-3 py-1.5 text-xs text-slate-600 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!rejectReason.trim()) return;
-                      const ok = approveOrRejectExpense(
-                        liveSelectedExpense.id,
-                        'rejected',
-                        rejectReason.trim()
-                      );
-                      if (ok) {
-                        setRejectReason('');
-                        setShowRejectBox(false);
-                      }
-                    }}
-                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
-                  >
-                    Confirm Rejection
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Modal Footer Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-              <div className="text-slate-500">
-                Acting as <strong>{activeUser.name}</strong>
-              </div>
-              <div className="flex items-center gap-2">
-                {liveSelectedExpense.status === 'pending' && !showRejectBox && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setShowRejectBox(true)}
-                      className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer"
-                    >
-                      <XCircle className="w-4 h-4" /> Reject
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        approveOrRejectExpense(liveSelectedExpense.id, 'approved')
-                      }
-                      className="inline-flex items-center gap-1 px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4" /> Approve Voucher
-                    </button>
-                  </>
-                )}
-                {liveSelectedExpense.status === 'approved' && (
-                  <button
-                    type="button"
-                    onClick={() => markExpensePaid(liveSelectedExpense.id)}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer"
-                  >
-                    Mark as Paid / Disbursed
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedExpense(null)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              {liveSelectedExpense.status !== 'paid' && <button type="button" onClick={() => markExpensePaid(liveSelectedExpense.id)} className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 rounded-xl">Mark Paid</button>}
+              <button type="button" onClick={() => setSelectedExpense(null)} className="px-4 py-2 text-xs text-slate-700 bg-slate-100 rounded-xl">Close</button>
             </div>
           </div>
         )}

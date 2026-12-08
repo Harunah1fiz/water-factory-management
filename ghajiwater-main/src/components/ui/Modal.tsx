@@ -77,7 +77,7 @@ export const Modal: React.FC<ModalProps> = ({
 interface ConfirmDialogProps {
   open: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: () => void | boolean | Promise<void | boolean>;
   title: string;
   description: string;
   confirmLabel?: string;
@@ -120,9 +120,13 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => {
-              onConfirm();
-              onClose();
+            onClick={async () => {
+              try {
+                const result = await onConfirm();
+                if (result !== false) onClose();
+              } catch {
+                // Keep the dialog open when an async operation fails.
+              }
             }}
             className={`px-4 py-2 text-sm font-semibold text-white rounded-xl transition-colors cursor-pointer whitespace-nowrap ${
               variant === 'danger'

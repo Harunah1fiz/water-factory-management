@@ -60,7 +60,6 @@ export const NotificationsPage: React.FC = () => {
           <option value="all">All Alert Categories</option>
           <option value="production_variance">Production Variance Alerts</option>
           <option value="low_stock">Low-Stock Warnings</option>
-          <option value="expense_approval">Pending Expense Approvals</option>
           <option value="truck_discrepancy">Unreconciled Truck Dispatches</option>
           <option value="unusual_spending">Unusual Spending Warnings</option>
           <option value="customer_debt">Customer Payment Reminders</option>

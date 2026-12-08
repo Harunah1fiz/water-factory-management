@@ -1,0 +1,24 @@
+# Python / Django
+__pycache__/
+*.py[cod]
+*.sqlite3-journal
+backend/db.sqlite3
+.venv/
+venv/
+backend/media/*
+!backend/media/.gitkeep
+backend/staticfiles/
+
+# Node / Vite
+node_modules/
+dist/
+.dist/
+coverage/
+*.log
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.vscode/
+.DS_Store

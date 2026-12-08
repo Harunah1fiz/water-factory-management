@@ -192,7 +192,8 @@ export type ExpenseCategory =
   | 'Rent and administration'
   | 'Other expenses';
 
-export type ExpenseStatus = 'pending' | 'approved' | 'rejected' | 'paid';
+// Legacy approval values remain readable for previously saved expenses.
+export type ExpenseStatus = 'recorded' | 'paid' | 'pending' | 'approved' | 'rejected';
 
 export interface ExpenseApprovalEvent {
   date: string;
@@ -260,6 +261,18 @@ export interface Driver {
   phone: string;
   licenseNumber: string;
   assignedTruckId: string;
+  commissionRatePerBag?: number;
+}
+
+export interface DriverCommission {
+  id: string;
+  driverId: string;
+  driverName: string;
+  dispatchNumber: string;
+  deliveryDate: string;
+  bagsDelivered: number;
+  ratePerBag: number;
+  totalCommission: number;
 }
 
 export interface TripReconciliation {

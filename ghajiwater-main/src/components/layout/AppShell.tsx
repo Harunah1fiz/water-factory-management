@@ -124,7 +124,7 @@ const QUICK_ACTIONS: {
     label: "Record Packing",
     desc: "Calculate piece-rate wages",
   },
-  { id: "expense", label: "Add Expense", desc: "Submit claim for approval" },
+  { id: "expense", label: "Add Expense", desc: "Record an operating expense" },
   {
     id: "dispatch",
     label: "Dispatch Truck",
@@ -144,6 +144,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
     state,
     activeUser,
     currentPage,
+    canAccessPage,
     navigateTo,
     dateFilter,
     setDatePreset,
@@ -181,11 +182,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
   const unreadNotifications = useMemo(
     () => state.notifications.filter((n) => !n.read),
     [state.notifications],
-  );
-
-  const pendingExpenseCount = useMemo(
-    () => state.expenses.filter((e) => e.status === "pending").length,
-    [state.expenses],
   );
 
   const activeNav = NAV_ITEMS.find((i) => i.id === currentPage) ?? NAV_ITEMS[0];
@@ -349,15 +345,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
 
       {/* Navigation Links */}
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => canAccessPage(item.id)).map((item) => {
           const Icon = item.icon;
           const active = currentPage === item.id;
           const badgeCount =
             item.id === "notifications"
               ? unreadNotifications.length
-              : item.id === "expenses"
-                ? pendingExpenseCount
-                : 0;
+              : 0;
 
           return (
             <button
@@ -622,7 +616,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
                   <div className="px-3.5 py-1.5 text-[11px] font-semibold text-slate-400">
                     Factory Workflows
                   </div>
-                  {QUICK_ACTIONS.map((qa) => (
+                  {QUICK_ACTIONS.filter((qa) => canAccessPage(({ purchase: "raw-materials", production: "production", packing: "packing-wages", expense: "expenses", dispatch: "trucks-dispatch", sale: "sales-customers" } as const)[qa.id])).map((qa) => (
                     <button
                       key={qa.id}
                       type="button"

@@ -585,10 +585,10 @@ export const SalesCustomersPage: React.FC = () => {
       >
         {payModalCustomer && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if ((Number(payAmount) || 0) <= 0) return;
-              recordCustomerPayment(
+              await recordCustomerPayment(
                 payModalCustomer.id,
                 payDate,
                 Number(payAmount),
@@ -683,16 +683,17 @@ export const SalesCustomersPage: React.FC = () => {
         maxWidthClass="max-w-md"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (!custName.trim()) return;
-            saveCustomer(
+            const savedId = await saveCustomer(
               custName.trim(),
               custCat,
               custPhone.trim(),
               custLoc.trim(),
               Number(custOpenBal) || 0
             );
+            if (!savedId) return;
             setCustName('');
             setCustLoc('');
             setNewCustOpen(false);

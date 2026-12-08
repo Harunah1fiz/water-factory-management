@@ -20,6 +20,7 @@ import { Modal } from '../components/ui/Modal';
 export const TrucksDispatchPage: React.FC = () => {
   const {
     state,
+    driverCommissions,
     focusedRecordId,
     clearFocusedRecord,
     setQuickModal,
@@ -45,6 +46,8 @@ export const TrucksDispatchPage: React.FC = () => {
   const [creditCustomerId, setCreditCustomerId] = useState('');
   const [tripExpenses, setTripExpenses] = useState('0');
   const [tripNotes, setTripNotes] = useState('');
+  const [reconError, setReconError] = useState('');
+  const [reconSaving, setReconSaving] = useState(false);
 
   // Add/Edit Truck modal
   const [truckModalOpen, setTruckModalOpen] = useState(false);
@@ -61,6 +64,13 @@ export const TrucksDispatchPage: React.FC = () => {
 
   // Add Driver modal
   const [driverModalOpen, setDriverModalOpen] = useState(false);
+  const [editingDriverId, setEditingDriverId] = useState<string | undefined>();
+  const [drvRate, setDrvRate] = useState('4');
+  const [drvError, setDrvError] = useState('');
+  const [drvSaving, setDrvSaving] = useState(false);
+  const [performanceDriver, setPerformanceDriver] = useState('all');
+  const [performanceStart, setPerformanceStart] = useState('');
+  const [performanceEnd, setPerformanceEnd] = useState('');
   const [drvName, setDrvName] = useState('');
   const [drvPhone, setDrvPhone] = useState('+234 80');
   const [drvLicense, setDrvLicense] = useState('LAS-DR-');
@@ -107,8 +117,9 @@ export const TrucksDispatchPage: React.FC = () => {
 
   // Driver aggregated performance stats
   const driverStats = useMemo(() => {
-    return state.drivers.map((drv) => {
-      const trips = state.dispatches.filter((d) => d.driverId === drv.id);
+    return state.drivers.filter((driver) => performanceDriver === 'all' || driver.id === performanceDriver).map((drv) => {
+      const trips = state.dispatches.filter((d) => d.driverId === drv.id && (!performanceStart || d.date >= performanceStart) && (!performanceEnd || d.date <= performanceEnd));
+      const commissions = driverCommissions.filter((record) => record.driverId === drv.id && (!performanceStart || record.deliveryDate >= performanceStart) && (!performanceEnd || record.deliveryDate <= performanceEnd));
       let sold = 0;
       let revenue = 0;
       let cashAndTransfer = 0;
@@ -137,9 +148,12 @@ export const TrucksDispatchPage: React.FC = () => {
         cashAndTransfer,
         returns,
         unreconciledCount,
+        deliveredBags: commissions.reduce((sum, record) => sum + record.bagsDelivered, 0),
+        commissionTotal: commissions.reduce((sum, record) => sum + record.totalCommission, 0),
+        commissionRate: drv.commissionRatePerBag ?? 4,
       };
     });
-  }, [state.drivers, state.dispatches, state.trucks]);
+  }, [state.drivers, state.dispatches, state.trucks, driverCommissions, performanceDriver, performanceStart, performanceEnd]);
 
   // Live Trip Reconciliation Math
   const accountedBags =
@@ -168,6 +182,19 @@ export const TrucksDispatchPage: React.FC = () => {
     setTrkStatus(t.status);
     setTrkMaint(t.maintenanceNotes);
     setTruckModalOpen(true);
+  };
+
+  const openEditDriver = (driverId: string) => {
+    const driver = state.drivers.find((item) => item.id === driverId);
+    if (!driver) return;
+    setEditingDriverId(driver.id);
+    setDrvName(driver.name);
+    setDrvPhone(driver.phone);
+    setDrvLicense(driver.licenseNumber);
+    setDrvTruckId(driver.assignedTruckId);
+    setDrvRate(String(driver.commissionRatePerBag ?? 4));
+    setDrvError('');
+    setDriverModalOpen(true);
   };
 
   return (
@@ -299,7 +326,13 @@ export const TrucksDispatchPage: React.FC = () => {
             {tab === 'drivers' && (
               <button
                 type="button"
-                onClick={() => setDriverModalOpen(true)}
+              onClick={() => {
+                setEditingDriverId(undefined);
+                setDrvName('');
+                setDrvRate('4');
+                setDrvError('');
+                setDriverModalOpen(true);
+              }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" /> Add Driver
@@ -528,6 +561,15 @@ export const TrucksDispatchPage: React.FC = () => {
 
         {/* TAB 3: DRIVER PERFORMANCE */}
         {tab === 'drivers' && (
+          <div className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <select value={performanceDriver} onChange={(e) => setPerformanceDriver(e.target.value)} className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">
+              <option value="all">All drivers</option>
+              {state.drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+            </select>
+            <input aria-label="Performance start date" type="date" value={performanceStart} onChange={(e) => setPerformanceStart(e.target.value)} className="px-3 py-2 text-xs rounded-xl border border-slate-200" />
+            <input aria-label="Performance end date" type="date" value={performanceEnd} onChange={(e) => setPerformanceEnd(e.target.value)} className="px-3 py-2 text-xs rounded-xl border border-slate-200" />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -536,7 +578,9 @@ export const TrucksDispatchPage: React.FC = () => {
                   <th className="py-3 px-3">Truck</th>
                   <th className="py-3 px-3">Contact (Demo)</th>
                   <th className="py-3 px-3 text-right">Trips</th>
-                  <th className="py-3 px-3 text-right">Bags Sold</th>
+                    <th className="py-3 px-3 text-right">Delivered Bags</th>
+                  <th className="py-3 px-3 text-right">Commission / Bag</th>
+                  <th className="py-3 px-3 text-right">Commission Earned</th>
                   <th className="py-3 px-3 text-right">Sales Value</th>
                   <th className="py-3 px-3 text-right">Cash/Transfer</th>
                   <th className="py-3 px-3 text-right">Returns</th>
@@ -548,6 +592,7 @@ export const TrucksDispatchPage: React.FC = () => {
                   <tr key={d.id} className="hover:bg-sky-50/40">
                     <td className="py-3 pr-4 font-semibold text-slate-900">
                       {d.name}
+                      <button type="button" onClick={() => openEditDriver(d.id)} className="ml-2 text-sky-700 hover:text-sky-900" aria-label={`Edit commission rate for ${d.name}`} title="Change commission rate"><Edit3 className="inline w-3.5 h-3.5" /></button>
                     </td>
                     <td className="py-3 px-3 font-mono text-sky-700 font-semibold">
                       {d.truckCode}
@@ -559,8 +604,10 @@ export const TrucksDispatchPage: React.FC = () => {
                       {d.tripsCount}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-semibold">
-                      {formatNumber(d.sold)}
+                      {formatNumber(d.deliveredBags)}
                     </td>
+                    <td className="py-3 px-3 text-right font-mono">{formatNaira(d.commissionRate)}</td>
+                    <td className="py-3 px-3 text-right font-mono font-bold text-teal-700">{formatNaira(d.commissionTotal)}</td>
                     <td className="py-3 px-3 text-right font-mono">
                       {formatNaira(d.revenue)}
                     </td>
@@ -584,6 +631,17 @@ export const TrucksDispatchPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <div className="overflow-x-auto">
+            <h3 className="text-sm font-bold text-slate-900 mb-3">Delivery Commission History</h3>
+            <table className="w-full text-left border-collapse">
+              <thead><tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500"><th className="py-2 pr-3">Delivery Date</th><th className="py-2 px-3">Dispatch</th><th className="py-2 px-3">Driver</th><th className="py-2 px-3 text-right">Delivered Bags</th><th className="py-2 px-3 text-right">Rate / Bag</th><th className="py-2 pl-3 text-right">Commission</th></tr></thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {driverCommissions.filter((record) => (performanceDriver === 'all' || record.driverId === performanceDriver) && (!performanceStart || record.deliveryDate >= performanceStart) && (!performanceEnd || record.deliveryDate <= performanceEnd)).map((record) => <tr key={record.id}><td className="py-2 pr-3">{record.deliveryDate}</td><td className="py-2 px-3 font-mono">{record.dispatchNumber}</td><td className="py-2 px-3">{record.driverName}</td><td className="py-2 px-3 text-right font-mono">{formatNumber(record.bagsDelivered)}</td><td className="py-2 px-3 text-right font-mono">{formatNaira(record.ratePerBag)}</td><td className="py-2 pl-3 text-right font-mono font-semibold">{formatNaira(record.totalCommission)}</td></tr>)}
+                {driverCommissions.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-400">No completed delivery commissions in this date range.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          </div>
         )}
       </div>
 
@@ -601,25 +659,34 @@ export const TrucksDispatchPage: React.FC = () => {
       >
         {reconTrip && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              reconcileDispatchTrip(reconTrip.id, {
-                bagsSold: Number(bagsSold) || 0,
-                goodBagsReturned: Number(goodReturned) || 0,
-                damagedBags: Number(damagedBags) || 0,
-                otherAdjustments: Number(otherAdj) || 0,
-                adjustmentNotes: adjNotes.trim(),
-                cashCollected: Number(cashCollected) || 0,
-                bankTransfersReceived: Number(transfersReceived) || 0,
-                creditSalesAmount: Number(creditSales) || 0,
-                creditCustomerId: creditCustomerId || undefined,
-                actualTripExpenses: Number(tripExpenses) || 0,
-                notes: tripNotes.trim(),
-              });
-              setReconTrip(null);
+              setReconError('');
+              setReconSaving(true);
+              try {
+                await reconcileDispatchTrip(reconTrip.id, {
+                  bagsSold: Number(bagsSold) || 0,
+                  goodBagsReturned: Number(goodReturned) || 0,
+                  damagedBags: Number(damagedBags) || 0,
+                  otherAdjustments: Number(otherAdj) || 0,
+                  adjustmentNotes: adjNotes.trim(),
+                  cashCollected: Number(cashCollected) || 0,
+                  bankTransfersReceived: Number(transfersReceived) || 0,
+                  creditSalesAmount: Number(creditSales) || 0,
+                  creditCustomerId: creditCustomerId || undefined,
+                  actualTripExpenses: Number(tripExpenses) || 0,
+                  notes: tripNotes.trim(),
+                });
+                setReconTrip(null);
+              } catch (error) {
+                setReconError(error instanceof Error ? error.message : 'Trip commission could not be saved.');
+              } finally {
+                setReconSaving(false);
+              }
             }}
             className="space-y-5 text-xs"
           >
+            {reconError && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{reconError}</div>}
             {/* Section A: Physical Bag Reconciliation */}
             <div className="space-y-3">
               <div className="font-bold text-slate-900">
@@ -709,6 +776,10 @@ export const TrucksDispatchPage: React.FC = () => {
 
             {/* Section B: Financial Cash Reconciliation */}
             <div className="space-y-3 pt-3 border-t border-slate-100">
+              <div className="rounded-xl border border-teal-200 bg-teal-50 p-3 flex items-center justify-between gap-3">
+                <div className="text-teal-900">Driver commission on {formatNumber(Number(bagsSold) || 0)} delivered bags × {formatNaira(state.drivers.find((driver) => driver.id === reconTrip.driverId)?.commissionRatePerBag ?? 4)} per bag</div>
+                <strong className="font-mono text-sm text-teal-800">{formatNaira((Number(bagsSold) || 0) * (state.drivers.find((driver) => driver.id === reconTrip.driverId)?.commissionRatePerBag ?? 4))}</strong>
+              </div>
               <div className="font-bold text-slate-900">
                 2. Financial Collection Reconciliation (Expected Sales:{' '}
                 {formatNaira(expectedSalesMoney)})
@@ -830,7 +901,7 @@ export const TrucksDispatchPage: React.FC = () => {
                 type="submit"
                 className="px-5 py-2 font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer"
               >
-                Save Trip Reconciliation
+                {reconSaving ? 'Saving…' : 'Save Trip Reconciliation'}
               </button>
             </div>
           </form>
@@ -845,9 +916,9 @@ export const TrucksDispatchPage: React.FC = () => {
         maxWidthClass="max-w-md"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            saveTruck({
+            await saveTruck({
               id: editingTruckId,
               truckCode: trkCode.trim(),
               registrationNumber: trkReg.trim(),
@@ -983,24 +1054,36 @@ export const TrucksDispatchPage: React.FC = () => {
       <Modal
         open={driverModalOpen}
         onClose={() => setDriverModalOpen(false)}
-        title="Register Fleet Driver"
+        title={editingDriverId ? 'Update Driver Commission Rate' : 'Register Fleet Driver'}
         maxWidthClass="max-w-md"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (!drvName.trim()) return;
-            saveDriver({
-              name: drvName.trim(),
-              phone: drvPhone.trim(),
-              licenseNumber: drvLicense.trim(),
-              assignedTruckId: drvTruckId,
-            });
-            setDrvName('');
-            setDriverModalOpen(false);
+            setDrvSaving(true);
+            setDrvError('');
+            try {
+              await saveDriver({
+                id: editingDriverId,
+                name: drvName.trim(),
+                phone: drvPhone.trim(),
+                licenseNumber: drvLicense.trim(),
+                assignedTruckId: drvTruckId,
+                commissionRatePerBag: Number(drvRate),
+              });
+              setDrvName('');
+              setEditingDriverId(undefined);
+              setDriverModalOpen(false);
+            } catch (error) {
+              setDrvError(error instanceof Error ? error.message : 'Driver settings could not be saved.');
+            } finally {
+              setDrvSaving(false);
+            }
           }}
           className="space-y-3 text-xs"
         >
+          {drvError && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{drvError}</div>}
           <div>
             <label className="block font-medium text-slate-700 mb-1">
               Full Name
@@ -1056,6 +1139,10 @@ export const TrucksDispatchPage: React.FC = () => {
               ))}
             </select>
           </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Commission Rate per Delivered Bag (₦)</label>
+            <input type="number" min="0" step="0.01" value={drvRate} onChange={(e) => setDrvRate(e.target.value)} className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200" required />
+          </div>
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <button
               type="button"
@@ -1068,7 +1155,7 @@ export const TrucksDispatchPage: React.FC = () => {
               type="submit"
               className="px-4 py-2 font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer"
             >
-              Save Driver
+              {drvSaving ? 'Saving…' : 'Save Driver'}
             </button>
           </div>
         </form>

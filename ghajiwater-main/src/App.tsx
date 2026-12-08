@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { ToastContainer } from './components/ui/Modal';
 import { QuickActionModals } from './components/ui/QuickActionModals';
@@ -7,22 +7,22 @@ import { FactoryProvider, useFactory } from './context/FactoryContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { ExpensesPage } from './pages/ExpensesPage';
-import { FinishedStockPage } from './pages/FinishedStockPage';
-import { NotificationsPage } from './pages/NotificationsPage';
-import { PackingWagesPage } from './pages/PackingWagesPage';
-import { PettyCashPage } from './pages/PettyCashPage';
-import { ProductionPage } from './pages/ProductionPage';
-import { RawMaterialsPage } from './pages/RawMaterialsPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { SalesCustomersPage } from './pages/SalesCustomersPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { StaffPage } from './pages/StaffPage';
-import { TrucksDispatchPage } from './pages/TrucksDispatchPage';
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const ExpensesPage = lazy(() => import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
+const FinishedStockPage = lazy(() => import('./pages/FinishedStockPage').then((m) => ({ default: m.FinishedStockPage })));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
+const PackingWagesPage = lazy(() => import('./pages/PackingWagesPage').then((m) => ({ default: m.PackingWagesPage })));
+const PettyCashPage = lazy(() => import('./pages/PettyCashPage').then((m) => ({ default: m.PettyCashPage })));
+const ProductionPage = lazy(() => import('./pages/ProductionPage').then((m) => ({ default: m.ProductionPage })));
+const RawMaterialsPage = lazy(() => import('./pages/RawMaterialsPage').then((m) => ({ default: m.RawMaterialsPage })));
+const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SalesCustomersPage = lazy(() => import('./pages/SalesCustomersPage').then((m) => ({ default: m.SalesCustomersPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default: m.StaffPage })));
+const TrucksDispatchPage = lazy(() => import('./pages/TrucksDispatchPage').then((m) => ({ default: m.TrucksDispatchPage })));
 
 const ActiveScreenRouter: React.FC = () => {
-  const { currentPage, toasts, dismissToast } = useFactory();
+  const { currentPage, toasts, dismissToast, canAccessPage } = useFactory();
 
   const renderPage = () => {
     switch (currentPage) {
@@ -59,7 +59,9 @@ const ActiveScreenRouter: React.FC = () => {
 
   return (
     <AppShell>
-      {renderPage()}
+      <Suspense fallback={<div className="glass-panel rounded-2xl p-8 text-sm text-slate-500">Loading module…</div>}>
+        {canAccessPage(currentPage) ? renderPage() : <DashboardPage />}
+      </Suspense>
       <QuickActionModals />
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </AppShell>

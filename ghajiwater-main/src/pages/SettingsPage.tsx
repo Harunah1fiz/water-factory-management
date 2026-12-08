@@ -1,11 +1,10 @@
-import { Plus, RotateCcw, Save, Trash2 } from "lucide-react";
-import React, { useState } from "react";
-import { ConfirmDialog } from "../components/ui/Modal";
+﻿import { Plus, Save, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
 import { useFactory } from "../context/FactoryContext";
 import { FactorySettings } from "../types";
 
 export const SettingsPage: React.FC = () => {
-  const { state, updateSettings, saveTruck, resetDemoData } = useFactory();
+  const { state, updateSettings, saveTruck } = useFactory();
 
   const [draft, setDraft] = useState<FactorySettings>(() => ({
     ...state.settings,
@@ -13,14 +12,16 @@ export const SettingsPage: React.FC = () => {
     notifications: { ...state.settings.notifications },
   }));
 
-  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  useEffect(() => {
+    setDraft({ ...state.settings, leatherSpecs: state.settings.leatherSpecs.map((s) => ({ ...s })), notifications: { ...state.settings.notifications } });
+  }, [state.settings]);
 
   return (
     <div className="space-y-6 max-w-4xl">
       <form
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          updateSettings(draft);
+          await updateSettings(draft);
         }}
         className="space-y-6"
       >
@@ -39,131 +40,7 @@ export const SettingsPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                Factory Name
-              </label>
-              <input
-                type="text"
-                value={draft.factoryName}
-                onChange={(e) =>
-                  setDraft({ ...draft, factoryName: e.target.value })
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                required
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Plant Address / Industrial Area
-              </label>
-              <input
-                type="text"
-                value={draft.location}
-                onChange={(e) =>
-                  setDraft({ ...draft, location: e.target.value })
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                required
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Reporting Currency
-              </label>
-              <input
-                type="text"
-                value={draft.currency}
-                onChange={(e) =>
-                  setDraft({ ...draft, currency: e.target.value })
-                }
-                className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Factory Timezone
-              </label>
-              <select
-                value={draft.timezone}
-                onChange={(e) =>
-                  setDraft({ ...draft, timezone: e.target.value })
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-              >
-                <option value="Africa/Lagos">Africa/Lagos (WAT · UTC+1)</option>
-                <option value="UTC">UTC</option>
-              </select>
-            </div>
-          </div>
-        </section>
-
-        {/* 2. Rates, Thresholds & Governance */}
-        <section className="data-surface rounded-2xl p-5 sm:p-6 space-y-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Piece-Rates, Approval Limits &amp; Low-Stock Buffers
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Changes apply to future packing sessions, expense sign-offs, and
-              inventory alerts
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Default Packing Wage / Bag (₦)
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="1"
-                value={draft.defaultPackingRatePerBag}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    defaultPackingRatePerBag: Number(e.target.value),
-                  })
-                }
-                className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Standard Selling Price / Bag (₦)
-              </label>
-              <input
-                type="number"
-                min="50"
-                value={draft.standardBagSellingPrice}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    standardBagSellingPrice: Number(e.target.value),
-                  })
-                }
-                className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Manager Expense Approval Limit (₦)
-              </label>
-              <input
-                type="number"
-                min="1000"
-                value={draft.expenseApprovalLimit}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    expenseApprovalLimit: Number(e.target.value),
-                  })
-                }
-                className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                High Fuel Alert Threshold (₦)
+                High Fuel Alert Threshold (â‚¦)
               </label>
               <input
                 type="number"
@@ -212,6 +89,18 @@ export const SettingsPage: React.FC = () => {
                 className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200"
               />
             </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Low-Stock Packing Bags Buffer</label>
+              <input type="number" min="0" value={draft.lowStockPackingBags}
+                onChange={(e) => setDraft({ ...draft, lowStockPackingBags: Number(e.target.value) })}
+                className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Packing Bags on Hand</label>
+              <input type="number" min="0" value={draft.outerPackingBagsStock}
+                onChange={(e) => setDraft({ ...draft, outerPackingBagsStock: Number(e.target.value) })}
+                className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200" />
+            </div>
           </div>
         </section>
 
@@ -254,7 +143,7 @@ export const SettingsPage: React.FC = () => {
                 key={spec.id}
                 className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
               >
-                <div className="sm:col-span-6">
+                <div className="sm:col-span-4">
                   <input
                     type="text"
                     value={spec.name}
@@ -269,7 +158,7 @@ export const SettingsPage: React.FC = () => {
                     className="w-full px-3 py-2 rounded-xl border border-slate-200"
                   />
                 </div>
-                <div className="sm:col-span-5 flex items-center gap-2">
+                <div className="sm:col-span-4 flex items-center gap-2">
                   <input
                     type="number"
                     min="200"
@@ -292,6 +181,12 @@ export const SettingsPage: React.FC = () => {
                   <span className="text-slate-500 whitespace-nowrap">
                     bags / kg
                   </span>
+                </div>
+                <div className="sm:col-span-3 flex items-center gap-2">
+                  <input type="number" min="1" step="0.1" value={spec.standardRollWeightKg}
+                    onChange={(e) => setDraft({ ...draft, leatherSpecs: draft.leatherSpecs.map((s, i) => i === idx ? { ...s, standardRollWeightKg: Number(e.target.value) } : s) })}
+                    className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200" aria-label={`${spec.name} standard roll weight in kilograms`} />
+                  <span className="text-slate-500 whitespace-nowrap">kg / roll</span>
                 </div>
                 <div className="sm:col-span-1 text-right">
                   {draft.leatherSpecs.length > 1 && (
@@ -366,16 +261,12 @@ export const SettingsPage: React.FC = () => {
                   label: "Raw & finished low-stock warnings",
                 },
                 {
-                  key: "pendingApprovals",
-                  label: "New pending expense approval alerts",
-                },
-                {
                   key: "unreconciledDispatch",
                   label: "Truck trip discrepancy notifications",
                 },
                 {
                   key: "unusualSpending",
-                  label: "Duplicate receipt & fuel anomaly flags",
+                  label: "Duplicate and unusual spending alerts",
                 },
                 {
                   key: "customerDebts",
@@ -417,37 +308,6 @@ export const SettingsPage: React.FC = () => {
         </div>
       </form>
 
-      {/* Demo Data Reset Section */}
-      <section className="data-surface rounded-2xl p-5 sm:p-6 border border-red-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">
-            Reset Records (localStorage)
-          </h3>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Clears custom records you added during testing and restores the
-            original Nigerian sachet water factory sample dataset.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setConfirmResetOpen(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl shrink-0 cursor-pointer whitespace-nowrap"
-        >
-          <RotateCcw className="w-3.5 h-3.5" /> Reset Demo Data
-        </button>
-      </section>
-
-      <ConfirmDialog
-        open={confirmResetOpen}
-        onClose={() => setConfirmResetOpen(false)}
-        onConfirm={() => {
-          resetDemoData();
-        }}
-        variant="danger"
-        title="Restore Original Demo Dataset?"
-        description="This will erase any new batches, purchases, sales, or expenses saved in localStorage and restore Anasam's initial  records."
-        confirmLabel="Yes, Reset Demo Data"
-      />
-    </div>
+</div>
   );
 };

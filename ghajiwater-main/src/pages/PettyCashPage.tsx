@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Coins,
@@ -13,10 +13,12 @@ import {
   formatNaira,
 } from '../utils/formatters';
 import { Modal } from '../components/ui/Modal';
+import { getPettyCashLedger, PettyCashLedgerSnapshot, recordPettyCashTransaction } from '../services/api';
 
 export const PettyCashPage: React.FC = () => {
   const {
     state,
+    activeUser,
     issuePettyCashAdvance,
     reconcilePettyCashAdvance,
   } = useFactory();
@@ -35,6 +37,39 @@ export const PettyCashPage: React.FC = () => {
   const [deductions, setDeductions] = useState('0');
   const [cashReturned, setCashReturned] = useState('0');
   const [reconNotes, setReconNotes] = useState('');
+  const [ledger, setLedger] = useState<PettyCashLedgerSnapshot | null>(null);
+  const [ledgerError, setLedgerError] = useState('');
+  const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [ledgerType, setLedgerType] = useState<'opening' | 'replenishment' | 'expense'>('opening');
+  const [ledgerDate, setLedgerDate] = useState(DEMO_TODAY);
+  const [ledgerCategory, setLedgerCategory] = useState('Other expenses');
+  const [ledgerDescription, setLedgerDescription] = useState('');
+  const [ledgerAmount, setLedgerAmount] = useState('');
+  const [ledgerReference, setLedgerReference] = useState('');
+  const [ledgerSaving, setLedgerSaving] = useState(false);
+  const [ledgerStartDate, setLedgerStartDate] = useState('');
+  const [ledgerEndDate, setLedgerEndDate] = useState('');
+
+  const refreshLedger = async () => {
+    setLedgerLoading(true);
+    try { setLedger(await getPettyCashLedger()); setLedgerError(''); }
+    catch (error) { setLedgerError(error instanceof Error ? error.message : 'Could not load petty cash ledger.'); }
+    finally { setLedgerLoading(false); }
+  };
+  useEffect(() => { void refreshLedger(); }, []);
+
+  const saveLedgerTransaction = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!ledgerDescription.trim() || Number(ledgerAmount) <= 0) return;
+    setLedgerSaving(true);
+    try {
+      await recordPettyCashTransaction({ transaction_type: ledgerType, date: ledgerDate, category: ledgerCategory, description: ledgerDescription.trim(), amount: ledgerAmount, reference: ledgerReference.trim() || null, recorded_by: activeUser.name });
+      setLedgerDescription(''); setLedgerAmount(''); setLedgerReference(''); setLedgerOpen(false);
+      await refreshLedger();
+    } catch (error) { setLedgerError(error instanceof Error ? error.message : 'Could not save transaction.'); }
+    finally { setLedgerSaving(false); }
+  };
 
   const openReconcileModal = (pc: PettyCashAdvance) => {
     setReconciling(pc);
@@ -92,6 +127,31 @@ export const PettyCashPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <section className="data-surface rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-base font-bold text-slate-900">Petty Cash Ledger</h2><p className="text-xs text-slate-500 mt-1">Balance is calculated from the opening amount, replenishments and recorded spending. Do not enter the same cash payment again in the general Expenses register.</p></div>
+          <button type="button" onClick={() => { setLedgerType(ledger?.transactions.length ? 'replenishment' : 'opening'); setLedgerOpen(true); }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 rounded-xl"><Plus className="w-4 h-4"/> Record Ledger Entry</button>
+        </div>
+        {ledgerError && <div role="alert" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">{ledgerError} <button onClick={() => void refreshLedger()} className="font-semibold underline ml-2">Retry</button></div>}
+        {ledgerLoading ? <p className="text-xs text-slate-500">Loading ledger…</p> : ledger && <>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl bg-slate-50 p-4"><div className="text-xs text-slate-500">Opening balance</div><div className="mt-1 font-mono font-bold">{formatNaira(Number(ledger.opening_balance))}</div></div>
+            <div className="rounded-xl bg-slate-50 p-4"><div className="text-xs text-slate-500">Available balance</div><div className="mt-1 font-mono font-bold text-teal-700">{formatNaira(Number(ledger.current_balance))}</div></div>
+            <div className="rounded-xl bg-slate-50 p-4"><div className="text-xs text-slate-500">Ledger transactions</div><div className="mt-1 font-mono font-bold">{ledger.transactions.length}</div></div>
+          </div>
+          <div className="flex flex-wrap gap-2"><label className="text-xs text-slate-500">From <input type="date" value={ledgerStartDate} onChange={(e) => setLedgerStartDate(e.target.value)} className="ml-1 px-2 py-1 rounded-lg border"/></label><label className="text-xs text-slate-500">To <input type="date" value={ledgerEndDate} onChange={(e) => setLedgerEndDate(e.target.value)} className="ml-1 px-2 py-1 rounded-lg border"/></label><button onClick={() => { setLedgerStartDate(''); setLedgerEndDate(''); }} className="text-xs text-sky-700">Clear dates</button></div>
+          {ledger.transactions.filter((entry) => (!ledgerStartDate || entry.date >= ledgerStartDate) && (!ledgerEndDate || entry.date <= ledgerEndDate)).length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b text-slate-500"><th className="py-2">Date</th><th>Type</th><th>Category / description</th><th>Recorded by</th><th className="text-right">Amount</th></tr></thead><tbody className="divide-y">{ledger.transactions.filter((entry) => (!ledgerStartDate || entry.date >= ledgerStartDate) && (!ledgerEndDate || entry.date <= ledgerEndDate)).map((entry) => <tr key={entry.id}><td className="py-2">{formatLagosDate(entry.date)}</td><td className="capitalize">{entry.transaction_type.replace('_', ' ')}</td><td>{entry.category && <b>{entry.category}: </b>}{entry.description}</td><td>{entry.recorded_by}</td><td className={`text-right font-mono font-semibold ${entry.transaction_type === 'expense' ? 'text-red-700' : 'text-teal-700'}`}>{entry.transaction_type === 'expense' ? '−' : '+'}{formatNaira(Number(entry.amount))}</td></tr>)}</tbody></table></div> : <p className="py-4 text-center text-xs text-slate-500">No ledger entries match this date range.</p>}
+        </>}
+      </section>
+      <Modal open={ledgerOpen} onClose={() => setLedgerOpen(false)} title="Record Petty Cash Ledger Entry" subtitle="Ledger transactions update the calculated balance." maxWidthClass="max-w-lg"><form onSubmit={saveLedgerTransaction} className="space-y-3 text-xs">
+        <label className="block">Entry type<select value={ledgerType} onChange={(e) => setLedgerType(e.target.value as typeof ledgerType)} className="mt-1 w-full rounded-xl border p-2 bg-white" disabled={!ledger?.transactions.length}><option value="opening">Opening balance</option><option value="replenishment">Cash received / replenishment</option><option value="expense">Cash expense</option></select></label>
+        <label className="block">Date<input type="date" value={ledgerDate} onChange={(e) => setLedgerDate(e.target.value)} className="mt-1 w-full rounded-xl border p-2" required/></label>
+        <label className="block">Category<input value={ledgerCategory} onChange={(e) => setLedgerCategory(e.target.value)} className="mt-1 w-full rounded-xl border p-2"/></label>
+        <label className="block">Description<input value={ledgerDescription} onChange={(e) => setLedgerDescription(e.target.value)} className="mt-1 w-full rounded-xl border p-2" required/></label>
+        <label className="block">Amount<input type="number" min="0.01" step="0.01" value={ledgerAmount} onChange={(e) => setLedgerAmount(e.target.value)} className="mt-1 w-full rounded-xl border p-2" required/></label>
+        <label className="block">Reference (optional)<input value={ledgerReference} onChange={(e) => setLedgerReference(e.target.value)} className="mt-1 w-full rounded-xl border p-2"/></label>
+        <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setLedgerOpen(false)} className="px-4 py-2 rounded-xl bg-slate-100">Cancel</button><button disabled={ledgerSaving} className="px-4 py-2 rounded-xl bg-sky-600 text-white disabled:opacity-50">{ledgerSaving ? 'Saving…' : 'Save Entry'}</button></div>
+      </form></Modal>
       {/* Summary KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="glass-panel rounded-2xl p-5">
@@ -299,10 +359,10 @@ export const PettyCashPage: React.FC = () => {
         maxWidthClass="max-w-md"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (!purpose.trim() || (Number(cashIssued) || 0) <= 0) return;
-            issuePettyCashAdvance(
+            await issuePettyCashAdvance(
               recipient,
               date,
               purpose.trim(),
@@ -401,9 +461,9 @@ export const PettyCashPage: React.FC = () => {
       >
         {reconciling && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              reconcilePettyCashAdvance(
+              await reconcilePettyCashAdvance(
                 reconciling.id,
                 claims,
                 Number(deductions) || 0,

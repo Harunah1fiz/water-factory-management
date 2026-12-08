@@ -141,7 +141,7 @@ export function computeFinancialSummary(
   const operatingExpenses = periodExpenses
     .filter(
       (e) =>
-        (e.status === 'approved' || e.status === 'paid') &&
+        e.status !== 'rejected' &&
         e.category !== 'Raw materials' &&
         e.category !== 'Production wages'
     )
@@ -243,6 +243,7 @@ export interface ExpenseAnomalyFlag {
   amount: number;
   submittedBy: string;
   date: string;
+  relatedExpenseIds: string[];
 }
 
 /**
@@ -253,7 +254,17 @@ export function analyzeExpenseAnomalies(
   highFuelThreshold: number
 ): ExpenseAnomalyFlag[] {
   const flags: ExpenseAnomalyFlag[] = [];
-  const active = expenses.filter((e) => e.status !== 'rejected');
+  const active = expenses;
+  const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const related = (exp: ExpenseRecord) => ({
+    id: `expense-${exp.id}`,
+    expenseId: exp.id,
+    expenseRef: exp.reference,
+    amount: exp.amount,
+    submittedBy: exp.submittedByName,
+    date: exp.date,
+    relatedExpenseIds: [] as string[],
+  });
 
   // 1. Exact duplicate receipt references
   const receiptMap = new Map<string, ExpenseRecord[]>();
@@ -269,9 +280,8 @@ export function analyzeExpenseAnomalies(
     if (group.length > 1) {
       for (const exp of group.slice(1)) {
         flags.push({
+          ...related(exp),
           id: `dup-rcp-${exp.id}`,
-          expenseId: exp.id,
-          expenseRef: exp.reference,
           type: 'exact_duplicate_receipt',
           classification: 'Actual Duplicate Ref',
           severity: 'critical',
@@ -279,9 +289,7 @@ export function analyzeExpenseAnomalies(
           explanation: `Receipt ${ref} appears on ${group.length} expense records (${group
             .map((g) => g.reference)
             .join(', ')}). Verify physical invoice before payment.`,
-          amount: exp.amount,
-          submittedBy: exp.submittedByName,
-          date: exp.date,
+          relatedExpenseIds: group.filter((g) => g.id !== exp.id).map((g) => g.id),
         });
       }
     }
@@ -296,25 +304,24 @@ export function analyzeExpenseAnomalies(
         a.receiptReference &&
         a.receiptReference.trim().toUpperCase() ===
           b.receiptReference.trim().toUpperCase();
-      if (!sameReceipt && a.amount === b.amount && a.category === b.category) {
+      const sameSupplier = normalized(a.recipient) === normalized(b.recipient);
+      const similarDescription = normalized(a.description).split(' ').filter((word) => word.length > 3 && normalized(b.description).includes(word)).length > 0;
+      if (!sameReceipt && a.amount === b.amount && sameSupplier && similarDescription) {
         const daysApart =
           Math.abs(new Date(a.date).getTime() - new Date(b.date).getTime()) /
           (1000 * 60 * 60 * 24);
         if (daysApart <= 5) {
           flags.push({
+            ...related(b),
             id: `pos-dup-${b.id}-${a.id}`,
-            expenseId: b.id,
-            expenseRef: b.reference,
             type: 'possible_duplicate_amount',
             classification: 'Possible Duplicate',
             severity: 'warning',
             title: `Repeated ${b.category.toLowerCase()} amount`,
-            explanation: `${b.reference} and ${a.reference} both claim identical amounts within ${Math.round(
+            explanation: `${b.reference} and ${a.reference} have the same amount, recipient and similar descriptions within ${Math.round(
               daysApart
             )} day(s). Confirm these were separate purchases.`,
-            amount: b.amount,
-            submittedBy: b.submittedByName,
-            date: b.date,
+            relatedExpenseIds: [a.id],
           });
         }
       }
@@ -338,34 +345,26 @@ export function analyzeExpenseAnomalies(
       exp.amount >= highFuelThreshold
     ) {
       flags.push({
+        ...related(exp),
         id: `fuel-${exp.id}`,
-        expenseId: exp.id,
-        expenseRef: exp.reference,
         type: 'high_fuel_spend',
         classification: 'Review Recommendation',
         severity: 'warning',
         title: `Elevated diesel / fuel claim`,
         explanation: `Exceeds configured fuel review threshold. Cross-check generator run-hours or truck mileage log.`,
-        amount: exp.amount,
-        submittedBy: exp.submittedByName,
-        date: exp.date,
       });
     }
 
     // Missing receipt above ₦15,000
     if (!exp.hasReceipt && exp.amount >= 15000) {
       flags.push({
+        ...related(exp),
         id: `norcp-${exp.id}`,
-        expenseId: exp.id,
-        expenseRef: exp.reference,
         type: 'missing_receipt',
         classification: 'Review Recommendation',
         severity: 'warning',
         title: `Expense submitted without receipt`,
         explanation: `No supporting receipt reference attached for a claim above ₦15,000.`,
-        amount: exp.amount,
-        submittedBy: exp.submittedByName,
-        date: exp.date,
       });
     }
 
@@ -375,9 +374,8 @@ export function analyzeExpenseAnomalies(
       const avg = stat.sum / stat.count;
       if (exp.amount > avg * 1.75) {
         flags.push({
+          ...related(exp),
           id: `avg-${exp.id}`,
-          expenseId: exp.id,
-          expenseRef: exp.reference,
           type: 'above_category_average',
           classification: 'Review Recommendation',
           severity: 'warning',
@@ -385,9 +383,7 @@ export function analyzeExpenseAnomalies(
           explanation: `Amount is ${((exp.amount / avg) * 100 - 100).toFixed(
             0
           )}% higher than the period category average.`,
-          amount: exp.amount,
-          submittedBy: exp.submittedByName,
-          date: exp.date,
+          relatedExpenseIds: active.filter((item) => item.id !== exp.id && item.category === exp.category).map((item) => item.id),
         });
       }
     }

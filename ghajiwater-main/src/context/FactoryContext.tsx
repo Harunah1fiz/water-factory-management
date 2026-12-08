@@ -8,6 +8,9 @@ import React, {
 import { createInitialSeedState } from "../data/seedData";
 import {
   DateFilterState,
+  Customer,
+  CustomerPayment,
+  DispatchTrip,
   DirectSale,
   Driver,
   ExpenseCategory,
@@ -16,12 +19,15 @@ import {
   FinishedMovementType,
   PageId,
   PettyCashClaimItem,
+  PettyCashAdvance,
   StaffMember,
   TripReconciliation,
   Truck,
   AuthenticatedUser,
+  DriverCommission,
 } from "../types";
 import { DEMO_TODAY, getPresetDateRange } from "../utils/formatters";
+import { createDriverCommission, createRawMovement, createRawPurchase, getDriverCommissions, getFleetDrivers, getRawMaterials, saveFleetDriver, createProductionBatch as createProductionBatchApi, getProductionBatches, createPackingSession as createPackingSessionApi, getPackingSessions, getFinishedStockLedger, createFinishedStockMovement as createFinishedStockMovementApi, updatePackingSessionPayment, getExpenses, createExpense as createExpenseApi, markExpensePaidApi, getTrucks, saveTruckApi, getDispatches, createDispatch, reconcileDispatchApi, getCustomers, saveCustomerApi, getDirectSales, createDirectSale, getCustomerPayments, createCustomerPayment, getFactorySettings, saveFactorySettings, getFactoryNotifications, saveFactoryNotification, markFactoryNotificationRead, getPettyCashAdvances, createPettyCashAdvance, reconcilePettyCashAdvanceApi } from "../services/api";
 
 const STORAGE_KEY = "Anasam_factory_manager_v1";
 
@@ -138,8 +144,11 @@ interface DirectSaleInput {
 
 interface FactoryContextValue {
   state: FactoryState;
+  rawMaterialsLoading: boolean;
+  driverCommissions: DriverCommission[];
   activeUser: StaffMember;
   currentPage: PageId;
+  canAccessPage: (page: PageId) => boolean;
   focusedRecordId: string | null;
   navigateTo: (page: PageId, recordId?: string | null) => void;
   clearFocusedRecord: () => void;
@@ -158,36 +167,31 @@ interface FactoryContextValue {
 
   // Domain actions
   switchActiveUser: (staffId: string) => void;
-  recordPurchase: (input: PurchaseInput) => void;
-  adjustRawMaterialRoll: (input: RawAdjustmentInput) => void;
-  createProductionBatch: (input: ProductionBatchInput) => string;
-  recordPackingSession: (input: PackingInput) => void;
-  markPackingWagePaid: (sessionId: string) => void;
-  markAllUnpaidWagesPaid: () => void;
+  recordPurchase: (input: PurchaseInput) => Promise<void>;
+  adjustRawMaterialRoll: (input: RawAdjustmentInput) => Promise<void>;
+  createProductionBatch: (input: ProductionBatchInput) => Promise<string>;
+  recordPackingSession: (input: PackingInput) => Promise<void>;
+  markPackingWagePaid: (sessionId: string) => Promise<void>;
+  markAllUnpaidWagesPaid: () => Promise<void>;
   recordFinishedStockMovement: (
     type: FinishedMovementType,
     quantityChange: number,
     reason: string,
     reference?: string,
-  ) => boolean;
+  ) => Promise<boolean>;
   reconcilePhysicalFinishedStock: (
     physicalCount: number,
     reason: string,
-  ) => void;
-  submitExpense: (input: ExpenseInput) => void;
-  approveOrRejectExpense: (
-    expenseId: string,
-    decision: "approved" | "rejected",
-    reason?: string,
-  ) => boolean;
-  markExpensePaid: (expenseId: string) => void;
+  ) => Promise<void>;
+  submitExpense: (input: ExpenseInput) => Promise<void>;
+  markExpensePaid: (expenseId: string) => Promise<void>;
   issuePettyCashAdvance: (
     recipient: string,
     date: string,
     purpose: string,
     cashIssued: number,
     notes: string,
-  ) => void;
+  ) => Promise<void>;
   reconcilePettyCashAdvance: (
     advanceId: string,
     claims: PettyCashClaimItem[],
@@ -195,25 +199,25 @@ interface FactoryContextValue {
     cashReturned: number,
     markClosed: boolean,
     notes: string,
-  ) => void;
-  saveTruck: (truck: Omit<Truck, "id"> & { id?: string }) => void;
-  saveDriver: (driver: Omit<Driver, "id"> & { id?: string }) => void;
-  dispatchTruck: (input: DispatchInput) => boolean;
+  ) => Promise<void>;
+  saveTruck: (truck: Omit<Truck, "id"> & { id?: string }) => Promise<void>;
+  saveDriver: (driver: Omit<Driver, "id"> & { id?: string }) => Promise<void>;
+  dispatchTruck: (input: DispatchInput) => Promise<boolean>;
   reconcileDispatchTrip: (
     dispatchId: string,
     rec: Omit<
       TripReconciliation,
       "reconciledAt" | "stockDifference" | "cashDifference"
     >,
-  ) => void;
-  recordDirectSale: (input: DirectSaleInput) => boolean;
+  ) => Promise<void>;
+  recordDirectSale: (input: DirectSaleInput) => Promise<boolean>;
   recordCustomerPayment: (
     customerId: string,
     date: string,
     amount: number,
     paymentMethod: "Cash" | "Bank Transfer" | "POS",
     notes: string,
-  ) => void;
+  ) => Promise<void>;
   saveCustomer: (
     name: string,
     category:
@@ -224,11 +228,11 @@ interface FactoryContextValue {
     phone: string,
     location: string,
     openingBalance: number,
-  ) => string;
+  ) => Promise<string>;
   saveStaffMember: (member: Omit<StaffMember, "id"> & { id?: string }) => void;
-  updateSettings: (next: FactorySettings) => void;
-  markNotificationRead: (id: string) => void;
-  markAllNotificationsRead: () => void;
+  updateSettings: (next: FactorySettings) => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   resetDemoData: () => void;
 }
 
@@ -251,6 +255,8 @@ export const FactoryProvider: React.FC<{ children: React.ReactNode; authenticate
     }
     return createInitialSeedState();
   });
+  const [rawMaterialsLoading, setRawMaterialsLoading] = useState(true);
+  const [driverCommissions, setDriverCommissions] = useState<DriverCommission[]>([]);
 
   const [currentPage, setCurrentPage] = useState<PageId>("dashboard");
   const [focusedRecordId, setFocusedRecordId] = useState<string | null>(null);
@@ -281,7 +287,91 @@ export const FactoryProvider: React.FC<{ children: React.ReactNode; authenticate
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  useEffect(() => {
+    let active = true;
+    getRawMaterials().then((snapshot) => {
+      if (!active) return;
+      setState((prev) => ({ ...prev, purchases: snapshot.purchases, rolls: snapshot.rolls, rawMovements: snapshot.movements }));
+    }).catch((error: unknown) => {
+      if (active) pushToast({ type: "error", title: "Raw materials could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
+    }).finally(() => {
+      if (active) setRawMaterialsLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getExpenses().then((expenses) => { if (active) setState((prev) => ({ ...prev, expenses })); })
+      .catch((error: unknown) => { if (active) pushToast({ type: "error", title: "Expenses could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." }); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getProductionBatches(), getPackingSessions(), getFinishedStockLedger()])
+      .then(([batches, packingSessions, stock]) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, batches, packingSessions, finishedOpeningStock: stock.openingStock, finishedMovements: stock.movements }));
+      })
+      .catch((error: unknown) => {
+        if (active) pushToast({ type: "error", title: "Production and finished stock could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getFleetDrivers(), getDriverCommissions()]).then(([drivers, commissions]) => {
+      if (!active) return;
+      setState((prev) => {
+        const byId = new Map(prev.drivers.map((driver) => [driver.id, driver]));
+        drivers.forEach((driver) => byId.set(driver.id, { ...byId.get(driver.id), ...driver }));
+        return { ...prev, drivers: Array.from(byId.values()) };
+      });
+      setDriverCommissions(commissions);
+    }).catch((error: unknown) => {
+      if (active) pushToast({ type: "error", title: "Driver commission records could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getTrucks(), getDispatches(), getCustomers(), getDirectSales(), getCustomerPayments(), getPettyCashAdvances()])
+      .then(([trucks, dispatches, customers, directSales, customerPayments, pettyCash]) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, trucks, dispatches, customers, directSales, customerPayments, pettyCash }));
+      })
+      .catch((error: unknown) => {
+        if (active) pushToast({ type: "error", title: "Sales and dispatch data could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getFactorySettings(), getFactoryNotifications()]).then(([settings, notifications]) => {
+      if (active) setState((prev) => ({ ...prev, ...(settings ? { settings } : {}), notifications }));
+    }).catch((error: unknown) => {
+      if (active) pushToast({ type: "error", title: "Settings and notifications could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
+    });
+    return () => { active = false; };
+  }, []);
+
+  const canAccessPage = (page: PageId) => {
+    const rolePages: Record<StaffMember["role"], PageId[]> = {
+      owner: ["dashboard", "raw-materials", "production", "packing-wages", "finished-stock", "trucks-dispatch", "sales-customers", "expenses", "petty-cash", "reports", "users-staff", "notifications", "settings"],
+      manager: ["dashboard", "raw-materials", "production", "packing-wages", "finished-stock", "trucks-dispatch", "sales-customers", "expenses", "petty-cash", "reports", "notifications", "settings"],
+      accountant: ["dashboard", "sales-customers", "expenses", "petty-cash", "reports", "notifications"],
+      supervisor: ["dashboard", "raw-materials", "production", "packing-wages", "finished-stock", "notifications"],
+      dispatch: ["dashboard", "finished-stock", "trucks-dispatch", "sales-customers", "notifications"],
+    };
+    return rolePages[authenticatedUser.role]?.includes(page) ?? false;
+  };
+
   const navigateTo = (page: PageId, recordId: string | null = null) => {
+    if (!canAccessPage(page)) return;
     setCurrentPage(page);
     setFocusedRecordId(recordId);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -336,144 +426,32 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const recordPurchase = (input: PurchaseInput) => {
-    const totalWeightKg = Number(
-      input.rolls.reduce((sum, r) => sum + Number(r.weightKg), 0).toFixed(2),
-    );
-    const costPerKg = totalWeightKg > 0 ? input.totalCost / totalWeightKg : 0;
-    const purchaseId = `pur-${Date.now()}`;
+  const recordPurchase = async (input: PurchaseInput) => {
+    const totalWeightKg = Number(input.rolls.reduce((sum, r) => sum + Number(r.weightKg), 0).toFixed(2));
+    await createRawPurchase({ ...input, recordedBy: activeUser.name });
+    const snapshot = await getRawMaterials();
+    setState((prev) => ({ ...prev, purchases: snapshot.purchases, rolls: snapshot.rolls, rawMovements: snapshot.movements }));
+    pushToast({ type: "success", title: "Purchase & rolls added to inventory", description: `${input.rolls.length} roll(s) totaling ${totalWeightKg} kg recorded under ${input.invoiceNumber}.` });
+  };
 
-    const newRolls = input.rolls.map((r, idx) => ({
-      id: `roll-${Date.now()}-${idx}`,
-      rollCode:
-        r.rollCode.trim() || `RL-${Date.now().toString().slice(-4)}-${idx + 1}`,
-      purchaseId,
-      invoiceNumber: input.invoiceNumber,
-      supplier: input.supplier,
-      purchaseDate: input.purchaseDate,
-      specification: input.specification,
-      originalWeightKg: Number(r.weightKg),
-      remainingWeightKg: Number(r.weightKg),
-      costPerKg: Math.round(costPerKg),
-      totalRollCost: Math.round(Number(r.weightKg) * costPerKg),
-      status: "available" as const,
-    }));
-
-    const newMovements = newRolls.map((r, idx) => ({
-      id: `rm-${Date.now()}-${idx}`,
-      date: input.purchaseDate,
-      rollCode: r.rollCode,
-      specification: r.specification,
-      type: "received" as const,
-      weightChangeKg: r.originalWeightKg,
-      balanceAfterKg: r.originalWeightKg,
-      reference: input.invoiceNumber,
-      notes: input.notes || `Purchased from ${input.supplier}`,
+  const adjustRawMaterialRoll = async (input: RawAdjustmentInput) => {
+    const roll = state.rolls.find((item) => item.id === input.rollId);
+    if (!roll) throw new Error("The selected roll could not be found. Refresh and try again.");
+    const reference = `ADJ-${Date.now().toString().slice(-4)}`;
+    await createRawMovement({
+      rollId: roll.id,
+      type: input.type,
+      weightChangeKg: input.weightDeltaKg,
+      reference,
+      notes: input.notes,
       recordedBy: activeUser.name,
-    }));
-
-    setState((prev) => ({
-      ...prev,
-      purchases: [
-        {
-          id: purchaseId,
-          invoiceNumber: input.invoiceNumber,
-          supplier: input.supplier,
-          purchaseDate: input.purchaseDate,
-          specification: input.specification,
-          totalWeightKg,
-          totalCost: input.totalCost,
-          paymentMethod: input.paymentMethod,
-          rollsCount: newRolls.length,
-          notes: input.notes,
-          receiptName: input.receiptName,
-          recordedBy: activeUser.name,
-        },
-        ...prev.purchases,
-      ],
-      rolls: [...newRolls, ...prev.rolls],
-      rawMovements: [...newMovements, ...prev.rawMovements],
-      activities: [
-        {
-          id: `act-${Date.now()}`,
-          timestamp: `${input.purchaseDate} 11:00`,
-          category: "purchase",
-          title: `Raw material purchase ${input.invoiceNumber}`,
-          description: `Received ${newRolls.length} roll(s) (${totalWeightKg} kg) from ${input.supplier}.`,
-          actor: activeUser.name,
-          amountOrQty: `₦${input.totalCost.toLocaleString()}`,
-          targetPage: "raw-materials",
-        },
-        ...prev.activities,
-      ],
-    }));
-
-    pushToast({
-      type: "success",
-      title: "Purchase & rolls added to inventory",
-      description: `${newRolls.length} roll(s) totaling ${totalWeightKg} kg recorded under ${input.invoiceNumber}.`,
     });
+    const snapshot = await getRawMaterials();
+    setState((prev) => ({ ...prev, purchases: snapshot.purchases, rolls: snapshot.rolls, rawMovements: snapshot.movements }));
+    pushToast({ type: "success", title: `Updated roll ${roll.rollCode}`, description: "The new balance and stock ledger entry were saved." });
   };
 
-  const adjustRawMaterialRoll = (input: RawAdjustmentInput) => {
-    const roll = state.rolls.find((r) => r.id === input.rollId);
-    if (!roll) return;
-    const nextRemaining = Math.max(
-      0,
-      Number((roll.remainingWeightKg + input.weightDeltaKg).toFixed(2)),
-    );
-    const nextStatus =
-      nextRemaining <= 0
-        ? "depleted"
-        : nextRemaining < roll.originalWeightKg
-          ? "in_use"
-          : "available";
-
-    setState((prev) => ({
-      ...prev,
-      rolls: prev.rolls.map((r) =>
-        r.id === roll.id
-          ? { ...r, remainingWeightKg: nextRemaining, status: nextStatus }
-          : r,
-      ),
-      rawMovements: [
-        {
-          id: `rm-${Date.now()}`,
-          date: DEMO_TODAY,
-          rollCode: roll.rollCode,
-          specification: roll.specification,
-          type: input.type,
-          weightChangeKg: input.weightDeltaKg,
-          balanceAfterKg: nextRemaining,
-          reference: `ADJ-${Date.now().toString().slice(-4)}`,
-          notes: input.notes,
-          recordedBy: activeUser.name,
-        },
-        ...prev.rawMovements,
-      ],
-      activities: [
-        {
-          id: `act-${Date.now()}`,
-          timestamp: `${DEMO_TODAY} 12:00`,
-          category: "stock",
-          title: `Roll ${roll.rollCode} adjusted`,
-          description: `${input.weightDeltaKg > 0 ? "+" : ""}${input.weightDeltaKg} kg (${input.notes})`,
-          actor: activeUser.name,
-          amountOrQty: `${nextRemaining} kg bal`,
-          targetPage: "raw-materials",
-        },
-        ...prev.activities,
-      ],
-    }));
-
-    pushToast({
-      type: "success",
-      title: `Updated roll ${roll.rollCode}`,
-      description: `Remaining roll weight is now ${nextRemaining} kg.`,
-    });
-  };
-
-  const createProductionBatch = (input: ProductionBatchInput): string => {
+  const createProductionBatch = async (input: ProductionBatchInput): Promise<string> => {
     const roll = state.rolls.find((r) => r.id === input.rollId);
     const netConsumedKg = Math.max(
       0.1,
@@ -488,102 +466,30 @@ const activeUser = useMemo<StaffMember>(() => {
 
     const nextSeq = 413 + state.batches.length;
     const batchCode = `PRD-2026-0${nextSeq}`;
-    const batchId = `bat-${Date.now()}`;
 
-    const rollRemainingAfter = roll
-      ? Math.max(0, Number((roll.remainingWeightKg - netConsumedKg).toFixed(2)))
-      : 0;
+    if (!roll) throw new Error("The selected raw material roll could not be found.");
+    const savedBatch = await createProductionBatchApi({
+      batchCode, ...input, rollId: roll.id, recordedBy: activeUser.name,
+    });
+    const batchId = savedBatch.id;
+    const rawSnapshot = await getRawMaterials();
+    let savedVarianceNotification: FactoryState["notifications"][number] | undefined;
+    if (isShortfall && state.settings.notifications.productionVariance) {
+      const notification = { id: `ntf-${Date.now()}`, createdAt: `${input.date} 14:00`, category: "production_variance" as const, severity: "warning" as const, title: `Yield variance on ${batchCode} (${variancePct.toFixed(1)}%)`, message: `Expected ${expectedBags.toLocaleString()} bags from ${netConsumedKg} kg; ${input.acceptedBags.toLocaleString()} accepted bags recorded. Flagged for operational review.`, targetPage: "production" as const, targetRecordId: batchId, read: false };
+      try { savedVarianceNotification = await saveFactoryNotification(notification); }
+      catch (error) { pushToast({ type: "warning", title: "Variance alert was not saved", description: error instanceof Error ? error.message : "Please refresh notifications." }); }
+    }
 
     setState((prev) => {
-      const updatedRolls = prev.rolls.map((r) => {
-        if (r.id !== input.rollId) return r;
-        return {
-          ...r,
-          remainingWeightKg: rollRemainingAfter,
-          status:
-            rollRemainingAfter <= 0
-              ? ("depleted" as const)
-              : ("in_use" as const),
-        };
-      });
-
-      const newMovements = [...prev.rawMovements];
-      if (roll) {
-        newMovements.unshift({
-          id: `rm-iss-${Date.now()}`,
-          date: input.date,
-          rollCode: roll.rollCode,
-          specification: roll.specification,
-          type: "issued_to_production",
-          weightChangeKg: -input.issuedKg,
-          balanceAfterKg: Math.max(
-            0,
-            Number((roll.remainingWeightKg - input.issuedKg).toFixed(2)),
-          ),
-          reference: batchCode,
-          notes: `Issued to ${input.machine} (${input.shift})`,
-          recordedBy: activeUser.name,
-        });
-        if (input.usableReturnedKg > 0) {
-          newMovements.unshift({
-            id: `rm-ret-${Date.now() + 1}`,
-            date: input.date,
-            rollCode: roll.rollCode,
-            specification: roll.specification,
-            type: "returned_usable",
-            weightChangeKg: input.usableReturnedKg,
-            balanceAfterKg: rollRemainingAfter,
-            reference: batchCode,
-            notes: `Usable leather returned from ${batchCode}`,
-            recordedBy: activeUser.name,
-          });
-        }
-      }
-
       const newNotifications = [...prev.notifications];
-      if (isShortfall && prev.settings.notifications.productionVariance) {
-        newNotifications.unshift({
-          id: `ntf-${Date.now()}`,
-          createdAt: `${input.date} 14:00`,
-          category: "production_variance",
-          severity: "warning",
-          title: `Yield variance on ${batchCode} (${variancePct.toFixed(1)}%)`,
-          message: `Expected ${expectedBags.toLocaleString()} bags from ${netConsumedKg} kg; ${input.acceptedBags.toLocaleString()} accepted bags recorded. Flagged for operational review.`,
-          targetPage: "production",
-          targetRecordId: batchId,
-          read: false,
-        });
-      }
+      if (savedVarianceNotification) newNotifications.unshift(savedVarianceNotification);
 
       return {
         ...prev,
-        rolls: updatedRolls,
-        rawMovements: newMovements,
+        rolls: rawSnapshot.rolls,
+        rawMovements: rawSnapshot.movements,
         batches: [
-          {
-            id: batchId,
-            batchCode,
-            date: input.date,
-            shift: input.shift,
-            specification: input.specification,
-            rollId: input.rollId,
-            rollCode: roll ? roll.rollCode : "MANUAL",
-            issuedKg: input.issuedKg,
-            usableReturnedKg: input.usableReturnedKg,
-            wasteKg: input.wasteKg,
-            netConsumedKg,
-            rawMaterialCostPerKg: roll ? roll.costPerKg : 2750,
-            machine: input.machine,
-            operator: input.operator,
-            expectedYieldPerKg: input.expectedYieldPerKg,
-            expectedBags,
-            actualProducedBags: input.actualProducedBags,
-            acceptedBags: input.acceptedBags,
-            rejectedBags: input.rejectedBags,
-            packedBagsSoFar: 0,
-            supervisorNotes: input.supervisorNotes,
-            status: isShortfall ? "review_required" : "normal",
-          },
+          savedBatch,
           ...prev.batches,
         ],
         notifications: newNotifications,
@@ -614,11 +520,12 @@ const activeUser = useMemo<StaffMember>(() => {
     return batchId;
   };
 
-  const recordPackingSession = (input: PackingInput) => {
+  const recordPackingSession = async (input: PackingInput) => {
     const batch = state.batches.find((b) => b.id === input.batchId);
     if (!batch) return;
     const totalWage = Math.round(input.acceptedBagsPacked * input.ratePerBag);
     const sessionCode = `PCK-2026-${206 + state.packingSessions.length}`;
+    const savedSession = await createPackingSessionApi({ ...input, sessionCode, recordedBy: activeUser.name });
     const newBalance = currentFinishedStock + input.acceptedBagsPacked;
 
     setState((prev) => ({
@@ -632,20 +539,7 @@ const activeUser = useMemo<StaffMember>(() => {
           : b,
       ),
       packingSessions: [
-        {
-          id: `pck-${Date.now()}`,
-          sessionCode,
-          batchId: batch.id,
-          batchCode: batch.batchCode,
-          date: input.date,
-          workerOrTeam: input.workerOrTeam,
-          acceptedBagsPacked: input.acceptedBagsPacked,
-          rejectedBagsFound: input.rejectedBagsFound,
-          ratePerBag: input.ratePerBag,
-          totalWage,
-          paymentStatus: input.paymentStatus,
-          notes: input.notes,
-        },
+        savedSession,
         ...prev.packingSessions,
       ],
       finishedMovements: [
@@ -690,7 +584,13 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const markPackingWagePaid = (sessionId: string) => {
+  const markPackingWagePaid = async (sessionId: string) => {
+    try {
+      await updatePackingSessionPayment(sessionId, "paid");
+    } catch (error) {
+      pushToast({ type: "error", title: "Could not save payment status", description: error instanceof Error ? error.message : "Please retry." });
+      return;
+    }
     setState((prev) => ({
       ...prev,
       packingSessions: prev.packingSessions.map((s) =>
@@ -703,11 +603,17 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const markAllUnpaidWagesPaid = () => {
+  const markAllUnpaidWagesPaid = async () => {
     const unpaidCount = state.packingSessions.filter(
       (s) => s.paymentStatus === "unpaid",
     ).length;
     if (unpaidCount === 0) return;
+    try {
+      await Promise.all(state.packingSessions.filter((s) => s.paymentStatus === "unpaid").map((s) => updatePackingSessionPayment(s.id, "paid")));
+    } catch (error) {
+      pushToast({ type: "error", title: "Could not settle packing wages", description: error instanceof Error ? error.message : "Please retry." });
+      return;
+    }
     setState((prev) => ({
       ...prev,
       packingSessions: prev.packingSessions.map((s) => ({
@@ -722,12 +628,12 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const recordFinishedStockMovement = (
+  const recordFinishedStockMovement = async (
     type: FinishedMovementType,
     quantityChange: number,
     reason: string,
     reference?: string,
-  ): boolean => {
+  ): Promise<boolean> => {
     if (quantityChange < 0 && currentFinishedStock + quantityChange < 0) {
       pushToast({
         type: "error",
@@ -736,7 +642,7 @@ const activeUser = useMemo<StaffMember>(() => {
           quantityChange,
         ).toLocaleString()} bags when only ${currentFinishedStock.toLocaleString()} bags are in stock.`,
       });
-      return false;
+      return Promise.resolve(false);
     }
 
     const refCode =
@@ -752,22 +658,22 @@ const activeUser = useMemo<StaffMember>(() => {
         title: "Duplicate stock movement prevented",
         description: `Reference ${refCode} has already been posted to the stock ledger.`,
       });
-      return false;
+      return Promise.resolve(false);
     }
 
-    const nextBalance = currentFinishedStock + quantityChange;
+    let savedMovement;
+    try {
+      savedMovement = await createFinishedStockMovementApi({ date: DEMO_TODAY, type, quantityChange, reason, reference: refCode, recordedBy: activeUser.name });
+    } catch (error) {
+      pushToast({ type: "error", title: "Could not save finished stock movement", description: error instanceof Error ? error.message : "Please retry." });
+      return false;
+    }
+    const nextBalance = savedMovement.balanceAfter;
     setState((prev) => ({
       ...prev,
       finishedMovements: [
         {
-          id: `fsm-${Date.now()}`,
-          date: DEMO_TODAY,
-          type,
-          quantityChange,
-          balanceAfter: nextBalance,
-          reference: refCode,
-          reason,
-          recordedBy: activeUser.name,
+          ...savedMovement,
         },
         ...prev.finishedMovements,
       ],
@@ -794,7 +700,7 @@ const activeUser = useMemo<StaffMember>(() => {
     return true;
   };
 
-  const reconcilePhysicalFinishedStock = (
+  const reconcilePhysicalFinishedStock = async (
     physicalCount: number,
     reason: string,
   ) => {
@@ -807,7 +713,7 @@ const activeUser = useMemo<StaffMember>(() => {
       });
       return;
     }
-    recordFinishedStockMovement(
+    await recordFinishedStockMovement(
       "reconciliation_adjustment",
       difference,
       `Physical count reconciliation: ${reason}`,
@@ -815,54 +721,25 @@ const activeUser = useMemo<StaffMember>(() => {
     );
   };
 
-  const submitExpense = (input: ExpenseInput) => {
+  const submitExpense = async (input: ExpenseInput) => {
     const ref = `EXP-2026-0${84 + state.expenses.length}`;
-    const expId = `exp-${Date.now()}`;
+    let savedExpense;
+    try {
+      savedExpense = await createExpenseApi({
+        id: "", reference: ref, date: input.date, category: input.category,
+        description: input.description, amount: input.amount, recipient: input.recipient,
+        paymentMethod: input.paymentMethod, submittedById: activeUser.id,
+        submittedByName: activeUser.name, receiptReference: input.receiptReference,
+        hasReceipt: input.hasReceipt, notes: input.notes, status: "recorded",
+        history: [{ date: `${input.date} 12:30`, actorName: activeUser.name, actorRole: activeUser.roleLabel, action: "submitted" }],
+      });
+    } catch (error) {
+      pushToast({ type: "error", title: "Expense could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return;
+    }
     setState((prev) => ({
       ...prev,
-      expenses: [
-        {
-          id: expId,
-          reference: ref,
-          date: input.date,
-          category: input.category,
-          description: input.description,
-          amount: input.amount,
-          recipient: input.recipient,
-          paymentMethod: input.paymentMethod,
-          submittedById: activeUser.id,
-          submittedByName: activeUser.name,
-          receiptReference: input.receiptReference,
-          hasReceipt: input.hasReceipt,
-          notes: input.notes,
-          status: "pending",
-          history: [
-            {
-              date: `${input.date} 12:30`,
-              actorName: activeUser.name,
-              actorRole: activeUser.roleLabel,
-              action: "submitted",
-            },
-          ],
-        },
-        ...prev.expenses,
-      ],
-      notifications: prev.settings.notifications.pendingApprovals
-        ? [
-            {
-              id: `ntf-${Date.now()}`,
-              createdAt: `${input.date} 12:30`,
-              category: "expense_approval",
-              severity: "info",
-              title: `New expense ${ref} awaiting approval`,
-              message: `${activeUser.name} submitted ${input.description} for ₦${input.amount.toLocaleString()}.`,
-              targetPage: "expenses",
-              targetRecordId: expId,
-              read: false,
-            },
-            ...prev.notifications,
-          ]
-        : prev.notifications,
+      expenses: [savedExpense, ...prev.expenses],
       activities: [
         {
           id: `act-${Date.now()}`,
@@ -880,113 +757,25 @@ const activeUser = useMemo<StaffMember>(() => {
 
     pushToast({
       type: "success",
-      title: `Expense ${ref} submitted for approval`,
-      description: "Added to the pending approval queue.",
+      title: `Expense ${ref} recorded`,
+      description: "Added to the expense register.",
     });
   };
 
-  const approveOrRejectExpense = (
-    expenseId: string,
-    decision: "approved" | "rejected",
-    reason?: string,
-  ): boolean => {
+  const markExpensePaid = async (expenseId: string) => {
     const target = state.expenses.find((e) => e.id === expenseId);
-    if (!target) return false;
-
-    if (target.submittedById === activeUser.id) {
-      pushToast({
-        type: "error",
-        title: "Self-approval blocked",
-        description:
-          "Separation of duties prevents approving or rejecting an expense you submitted yourself. Switch role in the top bar to test sign-off.",
-      });
-      return false;
-    }
-
-    if (
-      activeUser.role !== "owner" &&
-      activeUser.role !== "manager" &&
-      activeUser.role !== "accountant"
-    ) {
-      pushToast({
-        type: "error",
-        title: "Insufficient role permissions",
-        description:
-          "Only Owner, Factory Manager, or Accountant roles can review expenses.",
-      });
-      return false;
-    }
-
-    if (
-      decision === "approved" &&
-      target.amount > state.settings.expenseApprovalLimit &&
-      activeUser.role !== "owner"
-    ) {
-      pushToast({
-        type: "warning",
-        title: "Owner sign-off required above approval limit",
-        description: `Expenses over ₦${state.settings.expenseApprovalLimit.toLocaleString()} require Factory Owner approval.`,
-      });
-      return false;
+    if (!target || target.status === "paid") return;
+    let savedExpense;
+    try {
+      savedExpense = await markExpensePaidApi(expenseId, activeUser.name, activeUser.roleLabel, `${DEMO_TODAY} 16:00`);
+    } catch (error) {
+      pushToast({ type: "error", title: "Expense payment could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return;
     }
 
     setState((prev) => ({
       ...prev,
-      expenses: prev.expenses.map((e) =>
-        e.id === expenseId
-          ? {
-              ...e,
-              status: decision,
-              rejectionReason: decision === "rejected" ? reason : undefined,
-              history: [
-                ...e.history,
-                {
-                  date: `${DEMO_TODAY} 14:15`,
-                  actorName: activeUser.name,
-                  actorRole: activeUser.roleLabel,
-                  action: decision,
-                  note: reason,
-                },
-              ],
-            }
-          : e,
-      ),
-    }));
-
-    pushToast({
-      type: decision === "approved" ? "success" : "info",
-      title: `Expense ${target.reference} ${decision}`,
-      description:
-        decision === "rejected" && reason
-          ? `Reason logged: ${reason}`
-          : `Signed off by ${activeUser.name}.`,
-    });
-    return true;
-  };
-
-  const markExpensePaid = (expenseId: string) => {
-    const target = state.expenses.find((e) => e.id === expenseId);
-    if (!target || target.status !== "approved") return;
-
-    setState((prev) => ({
-      ...prev,
-      expenses: prev.expenses.map((e) =>
-        e.id === expenseId
-          ? {
-              ...e,
-              status: "paid",
-              history: [
-                ...e.history,
-                {
-                  date: `${DEMO_TODAY} 16:00`,
-                  actorName: activeUser.name,
-                  actorRole: activeUser.roleLabel,
-                  action: "paid",
-                },
-              ],
-            }
-          : e,
-      ),
+      expenses: prev.expenses.map((e) => e.id === expenseId ? savedExpense : e),
     }));
 
     pushToast({
@@ -996,32 +785,21 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const issuePettyCashAdvance = (
+  const issuePettyCashAdvance = async (
     recipient: string,
     date: string,
     purpose: string,
     cashIssued: number,
     notes: string,
-  ) => {
+  ): Promise<void> => {
     const reference = `PC-2026-0${20 + state.pettyCash.length}`;
+    const candidate: PettyCashAdvance = { id: `pc-${Date.now()}`, reference, date, recipient, purpose, cashIssued, expensesClaimed: [], authorisedDeductions: 0, cashReturned: 0, status: "open", notes };
+    let savedAdvance: PettyCashAdvance;
+    try { savedAdvance = await createPettyCashAdvance(candidate); }
+    catch (error) { pushToast({ type: "error", title: "Petty cash advance could not be issued", description: error instanceof Error ? error.message : "Please retry." }); return; }
     setState((prev) => ({
       ...prev,
-      pettyCash: [
-        {
-          id: `pc-${Date.now()}`,
-          reference,
-          date,
-          recipient,
-          purpose,
-          cashIssued,
-          expensesClaimed: [],
-          authorisedDeductions: 0,
-          cashReturned: 0,
-          status: "open",
-          notes,
-        },
-        ...prev.pettyCash,
-      ],
+      pettyCash: [savedAdvance, ...prev.pettyCash],
       activities: [
         {
           id: `act-${Date.now()}`,
@@ -1044,28 +822,26 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const reconcilePettyCashAdvance = (
+  const reconcilePettyCashAdvance = async (
     advanceId: string,
     claims: PettyCashClaimItem[],
     authorisedDeductions: number,
     cashReturned: number,
     markClosed: boolean,
     notes: string,
-  ) => {
+  ): Promise<void> => {
+    const previous = state.pettyCash.find((pc) => pc.id === advanceId);
+    if (!previous) return;
+    let savedAdvance: PettyCashAdvance;
+    try {
+      savedAdvance = await reconcilePettyCashAdvanceApi({ ...previous, expensesClaimed: claims, authorisedDeductions, cashReturned, status: markClosed ? "reconciled" : "open", notes });
+    } catch (error) {
+      pushToast({ type: "error", title: "Petty cash reconciliation could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return;
+    }
     setState((prev) => ({
       ...prev,
-      pettyCash: prev.pettyCash.map((pc) =>
-        pc.id === advanceId
-          ? {
-              ...pc,
-              expensesClaimed: claims,
-              authorisedDeductions,
-              cashReturned,
-              status: markClosed ? "reconciled" : "open",
-              notes,
-            }
-          : pc,
-      ),
+      pettyCash: prev.pettyCash.map((pc) => pc.id === advanceId ? savedAdvance : pc),
     }));
 
     pushToast({
@@ -1076,13 +852,21 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const saveTruck = (truckInput: Omit<Truck, "id"> & { id?: string }) => {
+  const saveTruck = async (truckInput: Omit<Truck, "id"> & { id?: string }) => {
+    const candidate = { ...truckInput, id: truckInput.id ?? `trk-${Date.now()}` } as Truck;
+    let savedTruck: Truck;
+    try {
+      savedTruck = await saveTruckApi(candidate);
+    } catch (error) {
+      pushToast({ type: "error", title: "Truck could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return;
+    }
     setState((prev) => {
-      if (truckInput.id) {
+      if (prev.trucks.some((t) => t.id === savedTruck.id)) {
         return {
           ...prev,
           trucks: prev.trucks.map((t) =>
-            t.id === truckInput.id ? ({ ...truckInput, id: t.id } as Truck) : t,
+            t.id === savedTruck.id ? savedTruck : t,
           ),
         };
       }
@@ -1090,7 +874,7 @@ const activeUser = useMemo<StaffMember>(() => {
         ...prev,
         trucks: [
           ...prev.trucks,
-          { ...truckInput, id: `trk-${Date.now()}` } as Truck,
+          savedTruck,
         ],
       };
     });
@@ -1100,14 +884,15 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const saveDriver = (driverInput: Omit<Driver, "id"> & { id?: string }) => {
+  const saveDriver = async (driverInput: Omit<Driver, "id"> & { id?: string }) => {
+    const driver = await saveFleetDriver({ ...driverInput, id: driverInput.id ?? `drv-${Date.now()}`, commissionRatePerBag: driverInput.commissionRatePerBag ?? 4 });
     setState((prev) => {
-      if (driverInput.id) {
+      if (prev.drivers.some((item) => item.id === driver.id)) {
         return {
           ...prev,
           drivers: prev.drivers.map((d) =>
-            d.id === driverInput.id
-              ? ({ ...driverInput, id: d.id } as Driver)
+            d.id === driver.id
+              ? driver
               : d,
           ),
         };
@@ -1116,7 +901,7 @@ const activeUser = useMemo<StaffMember>(() => {
         ...prev,
         drivers: [
           ...prev.drivers,
-          { ...driverInput, id: `drv-${Date.now()}` } as Driver,
+          driver,
         ],
       };
     });
@@ -1126,20 +911,17 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const dispatchTruck = (input: DispatchInput): boolean => {
+  const dispatchTruck = async (input: DispatchInput): Promise<boolean> => {
     const truck = state.trucks.find((t) => t.id === input.truckId);
     const driver = state.drivers.find((d) => d.id === input.driverId);
     if (!truck || !driver) return false;
 
-    if (
-      input.bagsLoaded > currentFinishedStock &&
-      !input.capacityOverrideReason?.trim()
-    ) {
+    if (input.bagsLoaded > currentFinishedStock) {
       pushToast({
         type: "error",
         title: "Exceeds available finished stock",
         description:
-          "Provide an authorised override explanation or reduce bags loaded.",
+          "Reduce the bags loaded to match available finished stock.",
       });
       return false;
     }
@@ -1158,47 +940,29 @@ const activeUser = useMemo<StaffMember>(() => {
 
     const dispatchNumber = `DSP-2026-0${90 + state.dispatches.length}`;
     const datePart = input.dateTime.slice(0, 10) || DEMO_TODAY;
-    const nextBalance = currentFinishedStock - input.bagsLoaded;
+    let savedDispatch: DispatchTrip;
+    let finishedLedger;
+    try {
+      savedDispatch = await createDispatch({
+        dispatchNumber, dateTime: input.dateTime, date: datePart, driverId: driver.id,
+        driverName: driver.name, truckId: truck.id, bagsLoaded: input.bagsLoaded,
+        capacityOverrideReason: input.capacityOverrideReason, destination: input.destination,
+        customerSummary: input.customerSummary, sellingPricePerBag: input.sellingPricePerBag,
+        estimatedFuelAndTripExpense: input.estimatedFuelAndTripExpense, recordedBy: activeUser.name,
+      });
+      finishedLedger = await getFinishedStockLedger();
+    } catch (error) {
+      pushToast({ type: "error", title: "Truck dispatch could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return false;
+    }
 
     setState((prev) => ({
       ...prev,
       trucks: prev.trucks.map((t) =>
         t.id === truck.id ? { ...t, status: "on_trip" } : t,
       ),
-      dispatches: [
-        {
-          id: `dsp-${Date.now()}`,
-          dispatchNumber,
-          dateTime: input.dateTime,
-          date: datePart,
-          driverId: driver.id,
-          driverName: driver.name,
-          truckId: truck.id,
-          truckCode: truck.truckCode,
-          truckCapacity: truck.capacityBags,
-          bagsLoaded: input.bagsLoaded,
-          capacityOverrideReason: input.capacityOverrideReason,
-          destination: input.destination,
-          customerSummary: input.customerSummary,
-          sellingPricePerBag: input.sellingPricePerBag,
-          estimatedFuelAndTripExpense: input.estimatedFuelAndTripExpense,
-          status: "dispatched",
-        },
-        ...prev.dispatches,
-      ],
-      finishedMovements: [
-        {
-          id: `fsm-${Date.now()}`,
-          date: datePart,
-          type: "truck_dispatch",
-          quantityChange: -input.bagsLoaded,
-          balanceAfter: nextBalance,
-          reference: dispatchNumber,
-          reason: `Dispatched ${truck.truckCode} (${driver.name}) to ${input.destination}`,
-          recordedBy: activeUser.name,
-        },
-        ...prev.finishedMovements,
-      ],
+      dispatches: [savedDispatch, ...prev.dispatches.filter((item) => item.id !== savedDispatch.id)],
+      finishedMovements: finishedLedger.movements,
       activities: [
         {
           id: `act-${Date.now()}`,
@@ -1222,7 +986,7 @@ const activeUser = useMemo<StaffMember>(() => {
     return true;
   };
 
-  const reconcileDispatchTrip = (
+  const reconcileDispatchTrip = async (
     dispatchId: string,
     rec: Omit<
       TripReconciliation,
@@ -1231,6 +995,8 @@ const activeUser = useMemo<StaffMember>(() => {
   ) => {
     const trip = state.dispatches.find((d) => d.id === dispatchId);
     if (!trip) return;
+
+    if (rec.bagsSold > 0 && !state.drivers.some((item) => item.id === trip.driverId)) throw new Error("The driver assigned to this trip could not be found.");
 
     const totalAccountedBags =
       rec.bagsSold +
@@ -1245,62 +1011,36 @@ const activeUser = useMemo<StaffMember>(() => {
     const cashDifference = expectedSalesValue - totalMoneyAccounted;
 
     const hasDiscrepancy = stockDifference !== 0 || cashDifference !== 0;
+    let savedTrip: DispatchTrip;
+    let finishedLedger;
+    let commissions;
+    try {
+      savedTrip = await reconcileDispatchApi(dispatchId, { ...rec, reconciledAt: `${DEMO_TODAY}T17:30:00+01:00`, stockDifference, cashDifference });
+      finishedLedger = await getFinishedStockLedger();
+      commissions = await getDriverCommissions();
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : "Could not save dispatch reconciliation.");
+    }
+    setDriverCommissions(commissions);
+    let savedDispatchNotification: FactoryState["notifications"][number] | undefined;
+    if (hasDiscrepancy && state.settings.notifications.unreconciledDispatch) {
+      const notification = { id: `ntf-${Date.now()}`, createdAt: `${DEMO_TODAY} 17:30`, category: "truck_discrepancy" as const, severity: "critical" as const, title: `Trip discrepancy on ${trip.dispatchNumber}`, message: `Stock diff: ${stockDifference} bags · Cash diff: ₦${cashDifference.toLocaleString()}. Review with ${trip.driverName}.`, targetPage: "trucks-dispatch" as const, targetRecordId: trip.id, read: false };
+      try { savedDispatchNotification = await saveFactoryNotification(notification); }
+      catch (error) { pushToast({ type: "warning", title: "Trip discrepancy alert was not saved", description: error instanceof Error ? error.message : "Please refresh notifications." }); }
+    }
 
     setState((prev) => {
-      const nextMovements = [...prev.finishedMovements];
-      let runningBal = prev.finishedMovements.reduce(
-        (b, m) => b + m.quantityChange,
-        prev.finishedOpeningStock,
-      );
-
-      if (rec.goodBagsReturned > 0 && !trip.reconciliation) {
-        runningBal += rec.goodBagsReturned;
-        nextMovements.unshift({
-          id: `fsm-ret-${Date.now()}`,
-          date: DEMO_TODAY,
-          type: "good_return",
-          quantityChange: rec.goodBagsReturned,
-          balanceAfter: runningBal,
-          reference: trip.dispatchNumber,
-          reason: `Good unsold bags returned from ${trip.dispatchNumber}`,
-          recordedBy: activeUser.name,
-        });
-      }
+      const nextMovements = finishedLedger.movements;
 
       const nextNotifications = [...prev.notifications];
-      if (hasDiscrepancy && prev.settings.notifications.unreconciledDispatch) {
-        nextNotifications.unshift({
-          id: `ntf-${Date.now()}`,
-          createdAt: `${DEMO_TODAY} 17:30`,
-          category: "truck_discrepancy",
-          severity: "critical",
-          title: `Trip discrepancy on ${trip.dispatchNumber}`,
-          message: `Stock diff: ${stockDifference} bags · Cash diff: ₦${cashDifference.toLocaleString()}. Review with ${trip.driverName}.`,
-          targetPage: "trucks-dispatch",
-          targetRecordId: trip.id,
-          read: false,
-        });
-      }
+      if (savedDispatchNotification) nextNotifications.unshift(savedDispatchNotification);
 
       return {
         ...prev,
         trucks: prev.trucks.map((t) =>
           t.id === trip.truckId ? { ...t, status: "available" } : t,
         ),
-        dispatches: prev.dispatches.map((d) =>
-          d.id === dispatchId
-            ? {
-                ...d,
-                status: hasDiscrepancy ? "discrepancy" : "reconciled",
-                reconciliation: {
-                  ...rec,
-                  reconciledAt: `${DEMO_TODAY}T17:30:00+01:00`,
-                  stockDifference,
-                  cashDifference,
-                },
-              }
-            : d,
-        ),
+        dispatches: prev.dispatches.map((d) => d.id === dispatchId ? savedTrip : d),
         finishedMovements: nextMovements,
         notifications: nextNotifications,
         activities: [
@@ -1330,7 +1070,7 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const recordDirectSale = (input: DirectSaleInput): boolean => {
+  const recordDirectSale = async (input: DirectSaleInput): Promise<boolean> => {
     const customer = state.customers.find((c) => c.id === input.customerId);
     if (!customer) return false;
 
@@ -1345,53 +1085,21 @@ const activeUser = useMemo<StaffMember>(() => {
 
     const gross = input.quantityBags * input.pricePerBag;
     const totalValue = Math.max(0, gross - input.discount);
-    const outstandingBalance = input.isReturnOrRefund
-      ? -(totalValue - input.amountPaid)
-      : Math.max(0, totalValue - input.amountPaid);
-
     const reference = `SAL-2026-${305 + state.directSales.length}`;
-    const stockDelta = input.isReturnOrRefund
-      ? input.quantityBags
-      : -input.quantityBags;
-    const nextStockBal = currentFinishedStock + stockDelta;
+    let savedSale: DirectSale;
+    let finishedLedger;
+    try {
+      savedSale = await createDirectSale({ id: "", reference, date: input.date, customerId: customer.id, customerName: customer.name, quantityBags: input.quantityBags, pricePerBag: input.pricePerBag, discount: input.discount, isReturnOrRefund: input.isReturnOrRefund, totalValue, paymentMethod: input.paymentMethod, amountPaid: input.amountPaid, outstandingBalance: 0, responsibleStaff: activeUser.name, notes: input.notes });
+      finishedLedger = await getFinishedStockLedger();
+    } catch (error) {
+      pushToast({ type: "error", title: "Sale could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return false;
+    }
 
     setState((prev) => ({
       ...prev,
-      directSales: [
-        {
-          id: `sal-${Date.now()}`,
-          reference,
-          date: input.date,
-          customerId: customer.id,
-          customerName: customer.name,
-          quantityBags: input.quantityBags,
-          pricePerBag: input.pricePerBag,
-          discount: input.discount,
-          isReturnOrRefund: input.isReturnOrRefund,
-          totalValue,
-          paymentMethod: input.paymentMethod,
-          amountPaid: input.amountPaid,
-          outstandingBalance,
-          responsibleStaff: activeUser.name,
-          notes: input.notes,
-        },
-        ...prev.directSales,
-      ],
-      finishedMovements: [
-        {
-          id: `fsm-${Date.now()}`,
-          date: input.date,
-          type: input.isReturnOrRefund ? "good_return" : "direct_sale",
-          quantityChange: stockDelta,
-          balanceAfter: nextStockBal,
-          reference,
-          reason: input.isReturnOrRefund
-            ? `Customer return / credit note (${customer.name})`
-            : `Direct factory sale to ${customer.name}`,
-          recordedBy: activeUser.name,
-        },
-        ...prev.finishedMovements,
-      ],
+      directSales: [savedSale, ...prev.directSales],
+      finishedMovements: finishedLedger.movements,
       activities: [
         {
           id: `act-${Date.now()}`,
@@ -1415,31 +1123,28 @@ const activeUser = useMemo<StaffMember>(() => {
     return true;
   };
 
-  const recordCustomerPayment = (
+  const recordCustomerPayment = async (
     customerId: string,
     date: string,
     amount: number,
     paymentMethod: "Cash" | "Bank Transfer" | "POS",
     notes: string,
-  ) => {
+  ): Promise<void> => {
     const customer = state.customers.find((c) => c.id === customerId);
     if (!customer) return;
     const reference = `PMT-2026-0${42 + state.customerPayments.length}`;
 
+    let savedPayment: CustomerPayment;
+    try {
+      savedPayment = await createCustomerPayment({ id: "", reference, date, customerId, customerName: customer.name, amount, paymentMethod, notes, recordedBy: activeUser.name });
+    } catch (error) {
+      pushToast({ type: "error", title: "Customer payment could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return;
+    }
     setState((prev) => ({
       ...prev,
       customerPayments: [
-        {
-          id: `pay-${Date.now()}`,
-          reference,
-          date,
-          customerId,
-          customerName: customer.name,
-          amount,
-          paymentMethod,
-          notes,
-          recordedBy: activeUser.name,
-        },
+        savedPayment,
         ...prev.customerPayments,
       ],
       activities: [
@@ -1464,7 +1169,7 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const saveCustomer = (
+  const saveCustomer = async (
     name: string,
     category:
       | "Wholesale Depot"
@@ -1474,12 +1179,19 @@ const activeUser = useMemo<StaffMember>(() => {
     phone: string,
     location: string,
     openingBalance: number,
-  ): string => {
+  ): Promise<string> => {
     const id = `cus-${Date.now()}`;
+    let savedCustomer: Customer;
+    try {
+      savedCustomer = await saveCustomerApi({ id, name, category, phone, location, openingBalance });
+    } catch (error) {
+      pushToast({ type: "error", title: "Customer could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return "";
+    }
     setState((prev) => ({
       ...prev,
       customers: [
-        { id, name, category, phone, location, openingBalance },
+        savedCustomer,
         ...prev.customers,
       ],
     }));
@@ -1516,10 +1228,17 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const updateSettings = (next: FactorySettings) => {
+  const updateSettings = async (next: FactorySettings) => {
+    let savedSettings: FactorySettings;
+    try {
+      savedSettings = await saveFactorySettings(next);
+    } catch (error) {
+      pushToast({ type: "error", title: "Factory settings could not be saved", description: error instanceof Error ? error.message : "Please retry." });
+      return;
+    }
     setState((prev) => ({
       ...prev,
-      settings: next,
+      settings: savedSettings,
     }));
     pushToast({
       type: "success",
@@ -1528,19 +1247,23 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const markNotificationRead = (id: string) => {
+  const markNotificationRead = async (id: string) => {
+    let notifications;
+    try { notifications = await markFactoryNotificationRead(id); }
+    catch (error) { pushToast({ type: "error", title: "Notification update could not be saved", description: error instanceof Error ? error.message : "Please retry." }); return; }
     setState((prev) => ({
       ...prev,
-      notifications: prev.notifications.map((n) =>
-        n.id === id ? { ...n, read: true } : n,
-      ),
+      notifications,
     }));
   };
 
-  const markAllNotificationsRead = () => {
+  const markAllNotificationsRead = async () => {
+    let notifications;
+    try { notifications = await markFactoryNotificationRead(); }
+    catch (error) { pushToast({ type: "error", title: "Notifications could not be updated", description: error instanceof Error ? error.message : "Please retry." }); return; }
     setState((prev) => ({
       ...prev,
-      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+      notifications,
     }));
     pushToast({
       type: "info",
@@ -1564,8 +1287,11 @@ const activeUser = useMemo<StaffMember>(() => {
     <FactoryContext.Provider
       value={{
         state,
+        rawMaterialsLoading,
+        driverCommissions,
         activeUser,
         currentPage,
+        canAccessPage,
         focusedRecordId,
         navigateTo,
         clearFocusedRecord,
@@ -1589,7 +1315,6 @@ const activeUser = useMemo<StaffMember>(() => {
         recordFinishedStockMovement,
         reconcilePhysicalFinishedStock,
         submitExpense,
-        approveOrRejectExpense,
         markExpensePaid,
         issuePettyCashAdvance,
         reconcilePettyCashAdvance,

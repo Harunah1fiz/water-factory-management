@@ -396,8 +396,8 @@ export const FinishedStockPage: React.FC = () => {
       <ConfirmDialog
         open={confirmRecon}
         onClose={() => setConfirmRecon(false)}
-        onConfirm={() => {
-          reconcilePhysicalFinishedStock(
+        onConfirm={async () => {
+          await reconcilePhysicalFinishedStock(
             Number(physicalCount) || 0,
             reconReason.trim(),
           );
@@ -423,12 +423,12 @@ export const FinishedStockPage: React.FC = () => {
         maxWidthClass="max-w-md"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const qty = Math.abs(Number(manualQty) || 0);
             if (qty <= 0 || !manualReason.trim()) return;
             const delta = manualType === "damaged" ? -qty : qty;
-            const ok = recordFinishedStockMovement(
+            const ok = await recordFinishedStockMovement(
               manualType,
               delta,
               manualReason.trim(),

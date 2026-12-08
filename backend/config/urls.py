@@ -15,9 +15,13 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
+from core.views import frontend_app
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('core.urls')),
+    # Keep API/admin/static/media paths under their own handlers; the rest are
+    # served by the React SPA so browser refreshes continue to load the app.
+    re_path(r'^(?!api/|admin/|static/|media/).*$', frontend_app, name='frontend_app'),
 ]

@@ -200,19 +200,6 @@ export const DashboardPage: React.FC = () => {
       });
     }
 
-    const pendingExpenses = state.expenses.filter((e) => e.status === 'pending');
-    if (pendingExpenses.length > 0) {
-      const sum = pendingExpenses.reduce((s, e) => s + e.amount, 0);
-      list.push({
-        id: 'al-exp-pend',
-        severity: 'warning',
-        title: `${pendingExpenses.length} pending expense approval(s)`,
-        detail: `Totaling ${formatNaira(sum)} awaiting sign-off in governance queue.`,
-        actionLabel: 'Review Queue',
-        onClick: () => navigateTo('expenses'),
-      });
-    }
-
     const anomalies = analyzeExpenseAnomalies(
       state.expenses,
       state.settings.highFuelAlertThreshold
@@ -220,10 +207,10 @@ export const DashboardPage: React.FC = () => {
     if (anomalies.length > 0) {
       list.push({
         id: 'al-fraud',
-        severity: 'critical',
-        title: `${anomalies.length} expense anomaly alert(s) flagged`,
-        detail: `Includes duplicate receipt ref (${anomalies[0].expenseRef}) and spending outliers.`,
-        actionLabel: 'Audit Expenses',
+        severity: 'warning',
+        title: `${anomalies.length} expense item(s) worth reviewing`,
+        detail: `A rule based check found a possible duplicate or unusual spending pattern.`,
+        actionLabel: 'Review Expenses',
         onClick: () => navigateTo('expenses'),
       });
     }

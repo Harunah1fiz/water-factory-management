@@ -32,7 +32,7 @@ export const QuickActionModals: React.FC = () => {
   } = useFactory();
 
   // 1. Purchase form state
-  const [purSupplier, setPurSupplier] = useState('PolyPack Extrusions Ltd (Otta)');
+  const [purSupplier, setPurSupplier] = useState('Zatzuuru investment');
   const [purDate, setPurDate] = useState(DEMO_TODAY);
   const [purInvoice, setPurInvoice] = useState('INV-PP-8945');
   const [purSpec, setPurSpec] = useState(
@@ -50,6 +50,7 @@ export const QuickActionModals: React.FC = () => {
   const [purReceiptName, setPurReceiptName] = useState('');
   const [purNotes, setPurNotes] = useState('');
   const [purError, setPurError] = useState('');
+  const [purSaving, setPurSaving] = useState(false);
 
   // 2. Production batch form state
   const availableRolls = state.rolls.filter((r) => r.remainingWeightKg > 0);
@@ -68,6 +69,7 @@ export const QuickActionModals: React.FC = () => {
   const [prdAccepted, setPrdAccepted] = useState('9880');
   const [prdNotes, setPrdNotes] = useState('');
   const [prdError, setPrdError] = useState('');
+  const [prdSaving, setPrdSaving] = useState(false);
 
   useEffect(() => {
     const selectedRoll = state.rolls.find((r) => r.id === prdRollId);
@@ -192,7 +194,7 @@ export const QuickActionModals: React.FC = () => {
         maxWidthClass="max-w-2xl"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setPurError('');
             if (!purSupplier.trim() || !purInvoice.trim()) {
@@ -213,18 +215,25 @@ export const QuickActionModals: React.FC = () => {
               setPurError('Enter a valid total purchase cost in Naira.');
               return;
             }
-            recordPurchase({
-              supplier: purSupplier.trim(),
-              purchaseDate: purDate,
-              invoiceNumber: purInvoice.trim(),
-              specification: purSpec,
-              totalCost: Number(purCost),
-              paymentMethod: purPayment,
-              rolls: parsedRolls,
-              notes: purNotes,
-              receiptName: purReceiptName || undefined,
-            });
-            close();
+            setPurSaving(true);
+            try {
+              await recordPurchase({
+                supplier: purSupplier.trim(),
+                purchaseDate: purDate,
+                invoiceNumber: purInvoice.trim(),
+                specification: purSpec,
+                totalCost: Number(purCost),
+                paymentMethod: purPayment,
+                rolls: parsedRolls,
+                notes: purNotes,
+                receiptName: purReceiptName || undefined,
+              });
+              close();
+            } catch (error) {
+              setPurError(error instanceof Error ? error.message : 'Purchase could not be saved.');
+            } finally {
+              setPurSaving(false);
+            }
           }}
           className="space-y-4"
         >
@@ -437,7 +446,7 @@ export const QuickActionModals: React.FC = () => {
               type="submit"
               className="px-5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl shadow-xs cursor-pointer"
             >
-              Save Purchase
+              {purSaving ? 'Saving…' : 'Save Purchase'}
             </button>
           </div>
         </form>
@@ -452,7 +461,7 @@ export const QuickActionModals: React.FC = () => {
         maxWidthClass="max-w-2xl"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setPrdError('');
             if (!prdRollId) {
@@ -474,24 +483,30 @@ export const QuickActionModals: React.FC = () => {
               setPrdError('Accepted bags cannot exceed actual produced bags.');
               return;
             }
-            createProductionBatch({
-              date: prdDate,
-              shift: prdShift,
-              specification:
-                selectedRoll?.specification || '38 Micron 50cl Virgin LDPE',
-              rollId: prdRollId,
-              issuedKg: issued,
-              usableReturnedKg: Number(prdReturnedKg) || 0,
-              wasteKg: Number(prdWasteKg) || 0,
-              machine: prdMachine,
-              operator: prdOperator,
-              expectedYieldPerKg: Number(prdYieldStd) || 1000,
-              actualProducedBags: producedNum,
-              acceptedBags: acceptedNum,
-              rejectedBags: rejectedCalc,
-              supervisorNotes: prdNotes,
-            });
-            close();
+            setPrdSaving(true);
+            try {
+              await createProductionBatch({
+                date: prdDate,
+                shift: prdShift,
+                specification: selectedRoll?.specification || '38 Micron 50cl Virgin LDPE',
+                rollId: prdRollId,
+                issuedKg: issued,
+                usableReturnedKg: Number(prdReturnedKg) || 0,
+                wasteKg: Number(prdWasteKg) || 0,
+                machine: prdMachine,
+                operator: prdOperator,
+                expectedYieldPerKg: Number(prdYieldStd) || 1000,
+                actualProducedBags: producedNum,
+                acceptedBags: acceptedNum,
+                rejectedBags: rejectedCalc,
+                supervisorNotes: prdNotes,
+              });
+              close();
+            } catch (error) {
+              setPrdError(error instanceof Error ? error.message : 'Production could not be saved.');
+            } finally {
+              setPrdSaving(false);
+            }
           }}
           className="space-y-4"
         >
@@ -607,7 +622,7 @@ export const QuickActionModals: React.FC = () => {
               </label>
               <input
                 type="number"
-                min="100"
+                min="1"
                 value={prdYieldStd}
                 onChange={(e) => setPrdYieldStd(e.target.value)}
                 className="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-200"
@@ -738,7 +753,7 @@ export const QuickActionModals: React.FC = () => {
               type="submit"
               className="px-5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer"
             >
-              Save Production Batch
+              {prdSaving ? 'Saving…' : 'Save Production Batch'}
             </button>
           </div>
         </form>
@@ -753,7 +768,7 @@ export const QuickActionModals: React.FC = () => {
         maxWidthClass="max-w-xl"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setPckError('');
             if (!selectedBatch) {
@@ -774,16 +789,21 @@ export const QuickActionModals: React.FC = () => {
               );
               return;
             }
-            recordPackingSession({
-              batchId: selectedBatch.id,
-              date: pckDate,
-              workerOrTeam: pckTeam.trim(),
-              acceptedBagsPacked: pckBagsNum,
-              rejectedBagsFound: Number(pckRejected) || 0,
-              ratePerBag: Number(pckRate) || 7,
-              paymentStatus: pckStatus,
-              notes: pckNotes,
-            });
+            try {
+              await recordPackingSession({
+                batchId: selectedBatch.id,
+                date: pckDate,
+                workerOrTeam: pckTeam.trim(),
+                acceptedBagsPacked: pckBagsNum,
+                rejectedBagsFound: Number(pckRejected) || 0,
+                ratePerBag: Number(pckRate) || 7,
+                paymentStatus: pckStatus,
+                notes: pckNotes,
+              });
+            } catch (error) {
+              setPckError(error instanceof Error ? error.message : 'Could not save packing record.');
+              return;
+            }
             close();
           }}
           className="space-y-4"
@@ -941,12 +961,12 @@ export const QuickActionModals: React.FC = () => {
       <Modal
         open={quickModal === 'expense'}
         onClose={close}
-        title="Submit Operational Expense"
-        subtitle="All submitted expenses enter the governance approval queue"
+        title="Record Operational Expense"
+        subtitle="Record supplier, amount, date and receipt details"
         maxWidthClass="max-w-xl"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setExpError('');
             if (!expDesc.trim() || !expRecipient.trim()) {
@@ -957,7 +977,7 @@ export const QuickActionModals: React.FC = () => {
               setExpError('Enter a valid amount greater than ₦0.');
               return;
             }
-            submitExpense({
+            await submitExpense({
               date: expDate,
               category: expCategory,
               description: expDesc.trim(),
@@ -1127,20 +1147,24 @@ export const QuickActionModals: React.FC = () => {
         maxWidthClass="max-w-xl"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setDspError('');
             if (dspBagsNum <= 0) {
               setDspError('Enter bags loaded greater than zero.');
               return;
             }
-            if ((exceedsCapacity || exceedsStock) && !dspOverride.trim()) {
+            if (exceedsStock) {
+              setDspError('Loaded quantity exceeds available finished stock. Reduce the quantity before dispatching.');
+              return;
+            }
+            if (exceedsCapacity && !dspOverride.trim()) {
               setDspError(
-                'Quantity exceeds truck capacity or finished stock. Enter a mandatory authorised override explanation below.'
+                'Quantity exceeds truck capacity. Enter a mandatory authorised override explanation below.'
               );
               return;
             }
-            const ok = dispatchTruck({
+            const ok = await dispatchTruck({
               dateTime: dspDateTime,
               driverId: dspDriverId,
               truckId: dspTruckId,
@@ -1292,17 +1316,17 @@ export const QuickActionModals: React.FC = () => {
                     `Loaded quantity exceeds current finished stock (${formatNumber(
                       currentFinishedStock
                     )} bags). `}
-                  Authorised override reason required:
+                  {exceedsStock ? 'Stock shortages cannot be overridden.' : 'Authorised capacity override reason required:'}
                 </span>
               </div>
-              <input
+              {exceedsCapacity && <input
                 type="text"
                 placeholder="e.g. Multi-shuttle route sheet (2 turns) authorised by Factory Manager"
                 value={dspOverride}
                 onChange={(e) => setDspOverride(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-white rounded-lg border border-amber-300"
                 required
-              />
+              />}
             </div>
           )}
 
@@ -1333,7 +1357,7 @@ export const QuickActionModals: React.FC = () => {
         maxWidthClass="max-w-xl"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setSalError('');
             if (!salCustomerId) {
@@ -1344,7 +1368,7 @@ export const QuickActionModals: React.FC = () => {
               setSalError('Quantity must be greater than zero.');
               return;
             }
-            const ok = recordDirectSale({
+            const ok = await recordDirectSale({
               date: salDate,
               customerId: salCustomerId,
               quantityBags: Number(salQty),

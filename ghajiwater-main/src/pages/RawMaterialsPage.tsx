@@ -23,6 +23,7 @@ import { ConfirmDialog, Modal } from '../components/ui/Modal';
 export const RawMaterialsPage: React.FC = () => {
   const {
     state,
+    rawMaterialsLoading,
     totalRawLeatherKg,
     setQuickModal,
     adjustRawMaterialRoll,
@@ -47,6 +48,8 @@ export const RawMaterialsPage: React.FC = () => {
   const [adjDelta, setAdjDelta] = useState('-0.5');
   const [adjNotes, setAdjNotes] = useState('');
   const [confirmAdjOpen, setConfirmAdjOpen] = useState(false);
+  const [adjError, setAdjError] = useState('');
+  const [adjSaving, setAdjSaving] = useState(false);
 
   const filteredRolls = useMemo(() => {
     return state.rolls.filter((r) => {
@@ -79,6 +82,11 @@ export const RawMaterialsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {rawMaterialsLoading && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-800" role="status">
+          Loading saved raw material purchases, rolls, and stock movements…
+        </div>
+      )}
       {/* Top Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="glass-panel rounded-2xl p-5">
@@ -534,6 +542,7 @@ export const RawMaterialsPage: React.FC = () => {
             onSubmit={(e) => {
               e.preventDefault();
               if (!adjNotes.trim() || (Number(adjDelta) || 0) === 0) return;
+              setAdjError('');
               setConfirmAdjOpen(true);
             }}
             className="space-y-4"
@@ -604,21 +613,28 @@ export const RawMaterialsPage: React.FC = () => {
       <ConfirmDialog
         open={confirmAdjOpen}
         onClose={() => setConfirmAdjOpen(false)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!adjustingRoll) return;
-          adjustRawMaterialRoll({
-            rollId: adjustingRoll.id,
-            type: adjType,
-            weightDeltaKg: Number(adjDelta),
-            notes: adjNotes.trim(),
-          });
-          setAdjustingRoll(null);
+          setAdjSaving(true);
+          try {
+            await adjustRawMaterialRoll({
+              rollId: adjustingRoll.id,
+              type: adjType,
+              weightDeltaKg: Number(adjDelta),
+              notes: adjNotes.trim(),
+            });
+            setConfirmAdjOpen(false);
+            setAdjustingRoll(null);
+          } catch (error) {
+            setAdjError(error instanceof Error ? error.message : 'Stock adjustment could not be saved.');
+            return false;
+          } finally {
+            setAdjSaving(false);
+          }
         }}
         title="Confirm Raw Material Adjustment"
-        description={`Apply ${
-          Number(adjDelta) >= 0 ? '+' : ''
-        }${adjDelta} kg adjustment to roll ${adjustingRoll?.rollCode}? This will be permanently logged in the raw material stock ledger.`}
-        confirmLabel="Post Stock Adjustment"
+        confirmLabel={adjSaving ? 'Saving…' : 'Post Stock Adjustment'}
+        description={adjError || `Apply ${Number(adjDelta) >= 0 ? '+' : ''}${adjDelta} kg adjustment to roll ${adjustingRoll?.rollCode}? This will be permanently logged in the raw material stock ledger.`}
       />
     </div>
   );
