@@ -288,7 +288,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
         : dateFilter.preset === "month"
           ? "This Month (Oct)"
           : dateFilter.preset === "all"
-            ? "All Demo Dates"
+            ? "All Dates"
             : `${dateFilter.startDate} – ${dateFilter.endDate}`;
 
   const renderSidebarContent = (isMobile = false) => (
@@ -545,7 +545,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
                         { id: "today", label: "Today" },
                         { id: "week", label: "This Week" },
                         { id: "month", label: "This Month" },
-                        { id: "all", label: "All Demo" },
+                        { id: "all", label: "All Dates" },
                       ] as const
                     ).map((opt) => (
                       <button

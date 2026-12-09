@@ -1,6 +1,14 @@
 import { DateFilterState } from '../types';
 
-export const DEMO_TODAY = '2026-10-27';
+const lagosDateParts = new Intl.DateTimeFormat('en', {
+  timeZone: 'Africa/Lagos',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+}).formatToParts(new Date());
+const lagosDatePart = (type: 'year' | 'month' | 'day') =>
+  lagosDateParts.find((part) => part.type === type)?.value ?? '';
+export const CURRENT_LAGOS_DATE = `${lagosDatePart('year')}-${lagosDatePart('month')}-${lagosDatePart('day')}`;
 
 export function formatNaira(amount: number, showDecimals = false): string {
   const isNegative = amount < 0;
@@ -61,17 +69,22 @@ export function getPresetDateRange(preset: DateFilterState['preset']): {
   startDate: string;
   endDate: string;
 } {
-  const end = DEMO_TODAY;
+  const end = CURRENT_LAGOS_DATE;
+  const [year, month, day] = end.split('-').map(Number);
+  const today = new Date(Date.UTC(year, month - 1, day));
+  const formatDate = (date: Date) => date.toISOString().slice(0, 10);
+
   if (preset === 'today') {
-    return { startDate: DEMO_TODAY, endDate: end };
+    return { startDate: end, endDate: end };
   }
   if (preset === 'week') {
-    return { startDate: '2026-10-21', endDate: end };
+    today.setUTCDate(today.getUTCDate() - 6);
+    return { startDate: formatDate(today), endDate: end };
   }
   if (preset === 'month') {
-    return { startDate: '2026-10-01', endDate: end };
+    return { startDate: `${year}-${String(month).padStart(2, '0')}-01`, endDate: end };
   }
-  return { startDate: '2026-09-01', endDate: '2026-12-31' };
+  return { startDate: end, endDate: end };
 }
 
 export function isWithinDateFilter(dateStr: string, filter: DateFilterState): boolean {

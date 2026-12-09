@@ -26,7 +26,7 @@ import {
   AuthenticatedUser,
   DriverCommission,
 } from "../types";
-import { DEMO_TODAY, getPresetDateRange } from "../utils/formatters";
+import { CURRENT_LAGOS_DATE, getPresetDateRange } from "../utils/formatters";
 import { createDriverCommission, createRawMovement, createRawPurchase, getDriverCommissions, getFleetDrivers, getRawMaterials, saveFleetDriver, createProductionBatch as createProductionBatchApi, getProductionBatches, createPackingSession as createPackingSessionApi, getPackingSessions, getFinishedStockLedger, createFinishedStockMovement as createFinishedStockMovementApi, updatePackingSessionPayment, getExpenses, createExpense as createExpenseApi, markExpensePaidApi, getTrucks, saveTruckApi, getDispatches, createDispatch, reconcileDispatchApi, getCustomers, saveCustomerApi, getDirectSales, createDirectSale, getCustomerPayments, createCustomerPayment, getFactorySettings, saveFactorySettings, getFactoryNotifications, saveFactoryNotification, markFactoryNotificationRead, getPettyCashAdvances, createPettyCashAdvance, reconcilePettyCashAdvanceApi } from "../services/api";
 
 const STORAGE_KEY = "Anasam_factory_manager_v1";
@@ -663,7 +663,7 @@ const activeUser = useMemo<StaffMember>(() => {
 
     let savedMovement;
     try {
-      savedMovement = await createFinishedStockMovementApi({ date: DEMO_TODAY, type, quantityChange, reason, reference: refCode, recordedBy: activeUser.name });
+      savedMovement = await createFinishedStockMovementApi({ date: CURRENT_LAGOS_DATE, type, quantityChange, reason, reference: refCode, recordedBy: activeUser.name });
     } catch (error) {
       pushToast({ type: "error", title: "Could not save finished stock movement", description: error instanceof Error ? error.message : "Please retry." });
       return false;
@@ -680,7 +680,7 @@ const activeUser = useMemo<StaffMember>(() => {
       activities: [
         {
           id: `act-${Date.now()}`,
-          timestamp: `${DEMO_TODAY} 15:45`,
+          timestamp: `${CURRENT_LAGOS_DATE} 15:45`,
           category: "stock",
           title: `Finished stock movement (${refCode})`,
           description: `${reason} (${quantityChange > 0 ? "+" : ""}${quantityChange.toLocaleString()} bags)`,
@@ -767,7 +767,7 @@ const activeUser = useMemo<StaffMember>(() => {
     if (!target || target.status === "paid") return;
     let savedExpense;
     try {
-      savedExpense = await markExpensePaidApi(expenseId, activeUser.name, activeUser.roleLabel, `${DEMO_TODAY} 16:00`);
+      savedExpense = await markExpensePaidApi(expenseId, activeUser.name, activeUser.roleLabel, `${CURRENT_LAGOS_DATE} 16:00`);
     } catch (error) {
       pushToast({ type: "error", title: "Expense payment could not be saved", description: error instanceof Error ? error.message : "Please retry." });
       return;
@@ -939,7 +939,7 @@ const activeUser = useMemo<StaffMember>(() => {
     }
 
     const dispatchNumber = `DSP-2026-0${90 + state.dispatches.length}`;
-    const datePart = input.dateTime.slice(0, 10) || DEMO_TODAY;
+    const datePart = input.dateTime.slice(0, 10) || CURRENT_LAGOS_DATE;
     let savedDispatch: DispatchTrip;
     let finishedLedger;
     try {
@@ -1015,7 +1015,7 @@ const activeUser = useMemo<StaffMember>(() => {
     let finishedLedger;
     let commissions;
     try {
-      savedTrip = await reconcileDispatchApi(dispatchId, { ...rec, reconciledAt: `${DEMO_TODAY}T17:30:00+01:00`, stockDifference, cashDifference });
+      savedTrip = await reconcileDispatchApi(dispatchId, { ...rec, reconciledAt: `${CURRENT_LAGOS_DATE}T17:30:00+01:00`, stockDifference, cashDifference });
       finishedLedger = await getFinishedStockLedger();
       commissions = await getDriverCommissions();
     } catch (error) {
@@ -1024,7 +1024,7 @@ const activeUser = useMemo<StaffMember>(() => {
     setDriverCommissions(commissions);
     let savedDispatchNotification: FactoryState["notifications"][number] | undefined;
     if (hasDiscrepancy && state.settings.notifications.unreconciledDispatch) {
-      const notification = { id: `ntf-${Date.now()}`, createdAt: `${DEMO_TODAY} 17:30`, category: "truck_discrepancy" as const, severity: "critical" as const, title: `Trip discrepancy on ${trip.dispatchNumber}`, message: `Stock diff: ${stockDifference} bags · Cash diff: ₦${cashDifference.toLocaleString()}. Review with ${trip.driverName}.`, targetPage: "trucks-dispatch" as const, targetRecordId: trip.id, read: false };
+      const notification = { id: `ntf-${Date.now()}`, createdAt: `${CURRENT_LAGOS_DATE} 17:30`, category: "truck_discrepancy" as const, severity: "critical" as const, title: `Trip discrepancy on ${trip.dispatchNumber}`, message: `Stock diff: ${stockDifference} bags · Cash diff: ₦${cashDifference.toLocaleString()}. Review with ${trip.driverName}.`, targetPage: "trucks-dispatch" as const, targetRecordId: trip.id, read: false };
       try { savedDispatchNotification = await saveFactoryNotification(notification); }
       catch (error) { pushToast({ type: "warning", title: "Trip discrepancy alert was not saved", description: error instanceof Error ? error.message : "Please refresh notifications." }); }
     }
@@ -1046,7 +1046,7 @@ const activeUser = useMemo<StaffMember>(() => {
         activities: [
           {
             id: `act-${Date.now()}`,
-            timestamp: `${DEMO_TODAY} 17:30`,
+            timestamp: `${CURRENT_LAGOS_DATE} 17:30`,
             category: "dispatch",
             title: `Trip ${trip.dispatchNumber} reconciled`,
             description: `${rec.bagsSold.toLocaleString()} sold, ${rec.goodBagsReturned} returned, ${rec.damagedBags} damaged.`,

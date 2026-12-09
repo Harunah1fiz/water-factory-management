@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useFactory } from '../../context/FactoryContext';
 import { DirectSale, ExpenseCategory } from '../../types';
-import { DEMO_TODAY, formatNaira, formatNumber } from '../../utils/formatters';
+import { CURRENT_LAGOS_DATE, formatNaira, formatNumber } from '../../utils/formatters';
 import { Modal } from './Modal';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -33,7 +33,7 @@ export const QuickActionModals: React.FC = () => {
 
   // 1. Purchase form state
   const [purSupplier, setPurSupplier] = useState('Zatzuuru investment');
-  const [purDate, setPurDate] = useState(DEMO_TODAY);
+  const [purDate, setPurDate] = useState(CURRENT_LAGOS_DATE);
   const [purInvoice, setPurInvoice] = useState('INV-PP-8945');
   const [purSpec, setPurSpec] = useState(
     state.settings.leatherSpecs[0]?.name || '38 Micron 50cl Virgin LDPE'
@@ -54,7 +54,7 @@ export const QuickActionModals: React.FC = () => {
 
   // 2. Production batch form state
   const availableRolls = state.rolls.filter((r) => r.remainingWeightKg > 0);
-  const [prdDate, setPrdDate] = useState(DEMO_TODAY);
+  const [prdDate, setPrdDate] = useState(CURRENT_LAGOS_DATE);
   const [prdShift, setPrdShift] = useState<
     'Morning (6am - 2pm)' | 'Afternoon (2pm - 10pm)' | 'Night (10pm - 6am)'
   >('Afternoon (2pm - 10pm)');
@@ -85,7 +85,7 @@ export const QuickActionModals: React.FC = () => {
 
   // 3. Packing form state
   const [pckBatchId, setPckBatchId] = useState(state.batches[0]?.id || '');
-  const [pckDate, setPckDate] = useState(DEMO_TODAY);
+  const [pckDate, setPckDate] = useState(CURRENT_LAGOS_DATE);
   const [pckTeam, setPckTeam] = useState('Team Alpha (Blessing & 3 Packers)');
   const [pckBags, setPckBags] = useState('2420');
   const [pckRejected, setPckRejected] = useState('10');
@@ -101,7 +101,7 @@ export const QuickActionModals: React.FC = () => {
   }, [state.settings.defaultPackingRatePerBag]);
 
   // 4. Expense form state
-  const [expDate, setExpDate] = useState(DEMO_TODAY);
+  const [expDate, setExpDate] = useState(CURRENT_LAGOS_DATE);
   const [expCategory, setExpCategory] = useState<ExpenseCategory>(
     'Fuel and transport'
   );
@@ -116,7 +116,7 @@ export const QuickActionModals: React.FC = () => {
   const [expError, setExpError] = useState('');
 
   // 5. Dispatch form state
-  const [dspDateTime, setDspDateTime] = useState(`${DEMO_TODAY}T08:30`);
+  const [dspDateTime, setDspDateTime] = useState(`${CURRENT_LAGOS_DATE}T08:30`);
   const [dspTruckId, setDspTruckId] = useState(state.trucks[0]?.id || '');
   const [dspDriverId, setDspDriverId] = useState(state.drivers[0]?.id || '');
   const [dspBags, setDspBags] = useState('950');
@@ -132,7 +132,7 @@ export const QuickActionModals: React.FC = () => {
   const [dspError, setDspError] = useState('');
 
   // 6. Direct sale form state
-  const [salDate, setSalDate] = useState(DEMO_TODAY);
+  const [salDate, setSalDate] = useState(CURRENT_LAGOS_DATE);
   const [salCustomerId, setSalCustomerId] = useState(state.customers[0]?.id || '');
   const [salQty, setSalQty] = useState('500');
   const [salPrice, setSalPrice] = useState(

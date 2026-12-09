@@ -371,7 +371,7 @@ export async function getStaffMembers(): Promise<StaffApiRecord[]> {
 
     if (!response.ok) {
         const errorDetails = await response.text();
-        throw new Error(`Failed to create staff member: ${errorDetails}`);
+        throw apiError("Failed to create staff member.", errorDetails);
     }
 
     return response.json();

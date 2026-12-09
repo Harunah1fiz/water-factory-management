@@ -11,7 +11,7 @@ import { useFactory } from '../context/FactoryContext';
 import { Customer } from '../types';
 import { computeFinancialSummary } from '../utils/accounting';
 import {
-  DEMO_TODAY,
+  CURRENT_LAGOS_DATE,
   exportRowsToCsv,
   formatLagosDate,
   formatNaira,
@@ -40,7 +40,7 @@ export const SalesCustomersPage: React.FC = () => {
   const [payModalCustomer, setPayModalCustomer] = useState<Customer | null>(
     null
   );
-  const [payDate, setPayDate] = useState(DEMO_TODAY);
+  const [payDate, setPayDate] = useState(CURRENT_LAGOS_DATE);
   const [payAmount, setPayAmount] = useState('50000');
   const [payMethod, setPayMethod] = useState<'Cash' | 'Bank Transfer' | 'POS'>(
     'Bank Transfer'

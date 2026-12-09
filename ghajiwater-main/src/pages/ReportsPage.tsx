@@ -17,6 +17,7 @@ import {
   formatKg,
   formatNaira,
   formatNumber,
+  formatLagosDate,
   getPresetDateRange,
 } from "../utils/formatters";
 
@@ -41,6 +42,12 @@ export const ReportsPage: React.FC = () => {
     const r = getPresetDateRange(pnlHorizon);
     return { preset: pnlHorizon, ...r };
   }, [pnlHorizon]);
+  const reportPeriod =
+    pnlHorizon === "today"
+      ? `Daily - ${formatLagosDate(activeFilter.startDate)}`
+      : pnlHorizon === "week"
+        ? `Weekly - ${formatLagosDate(activeFilter.startDate)} to ${formatLagosDate(activeFilter.endDate)}`
+        : `Monthly - ${formatLagosDate(activeFilter.startDate)} to ${formatLagosDate(activeFilter.endDate)}`;
 
   const summary = useMemo(
     () => computeFinancialSummary(state, activeFilter),
@@ -295,17 +302,11 @@ export const ReportsPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
             <div className="text-xs font-semibold text-sky-700">
-              {state.settings.factoryName} · Illustrative Financial Statement
+              {state.settings.factoryName} · Financial Statement
             </div>
             <h2 className="text-xl font-bold text-slate-900 mt-0.5">
               {selectedReport === "pnl" &&
-                `Statement of Profit & Loss (${
-                  pnlHorizon === "today"
-                    ? "Daily — 27 Oct 2026"
-                    : pnlHorizon === "week"
-                      ? "Weekly — 21 to 27 Oct 2026"
-                      : "Monthly — October 2026"
-                })`}
+                `Statement of Profit & Loss (${reportPeriod})`}
               {selectedReport === "cashflow" &&
                 "Cash-Flow Statement (Separated from Accrual Profit)"}
               {selectedReport === "unit_cost" &&

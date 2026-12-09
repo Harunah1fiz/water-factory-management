@@ -8,7 +8,7 @@ import {
 import { useFactory } from '../context/FactoryContext';
 import { PettyCashAdvance, PettyCashClaimItem } from '../types';
 import {
-  DEMO_TODAY,
+  CURRENT_LAGOS_DATE,
   formatLagosDate,
   formatNaira,
 } from '../utils/formatters';
@@ -26,7 +26,7 @@ export const PettyCashPage: React.FC = () => {
   // Issue advance modal
   const [issueOpen, setIssueOpen] = useState(false);
   const [recipient, setRecipient] = useState('Segun Balogun');
-  const [date, setDate] = useState(DEMO_TODAY);
+  const [date, setDate] = useState(CURRENT_LAGOS_DATE);
   const [purpose, setPurpose] = useState('');
   const [cashIssued, setCashIssued] = useState('35000');
   const [notes, setNotes] = useState('');
@@ -42,7 +42,7 @@ export const PettyCashPage: React.FC = () => {
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [ledgerType, setLedgerType] = useState<'opening' | 'replenishment' | 'expense'>('opening');
-  const [ledgerDate, setLedgerDate] = useState(DEMO_TODAY);
+  const [ledgerDate, setLedgerDate] = useState(CURRENT_LAGOS_DATE);
   const [ledgerCategory, setLedgerCategory] = useState('Other expenses');
   const [ledgerDescription, setLedgerDescription] = useState('');
   const [ledgerAmount, setLedgerAmount] = useState('');

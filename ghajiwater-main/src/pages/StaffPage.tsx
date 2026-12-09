@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Modal, UserAvatar } from "../components/ui/Modal";
 import { useFactory } from "../context/FactoryContext";
 import { StaffMember, UserRole } from "../types";
+import { CURRENT_LAGOS_DATE } from "../utils/formatters";
 import { getStaffMembers,
   createStaffMember, 
   updateStaffMember,
@@ -39,7 +40,7 @@ const ROLE_OPTIONS: { role: UserRole; label: string; department: string }[] = [
 ];
 
 export const StaffPage: React.FC = () => {
-  const { activeUser } = useFactory();
+  const { activeUser, pushToast } = useFactory();
 
   const [backendStaff, setBackendStaff] = useState<StaffMember[]>([]);
   const [loadingStaff, setLoadingStaff] = useState(true);
@@ -73,17 +74,18 @@ export const StaffPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | undefined>();
   const [name, setName] = useState("");
   const [role, setRole] = useState<UserRole>("supervisor");
-  const [phone, setPhone] = useState("+234 80");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [loginUsername, setLoginUsername] = useState("");
   const [initialPassword, setInitialPassword] = useState("");
   const [status, setStatus] = useState<"active" | "on_leave">("active");
+  const [saving, setSaving] = useState(false);
 
   const openAdd = () => {
     setEditingId(undefined);
     setName("");
     setRole("supervisor");
-    setPhone("+234 80");
+    setPhone("");
     setEmail("");
     setLoginUsername("");
     setInitialPassword("");
@@ -103,33 +105,33 @@ export const StaffPage: React.FC = () => {
 
   const handleDeleteStaff = async (member: StaffMember) => {
     const isBackendStaff = backendStaff.some((staff) => staff.id === member.id);
+    if (!isBackendStaff) return;
 
-     if (!isBackendStaff) {
-    alert("This is demo staff data, not a database account.");
-    return;
-  }
-
-  const confirmed = window.confirm(
-    `Are you sure you want to delete ${member.name}? This action cannot be undone.`
-  );
-
-  if (!confirmed) return;
-  try {
-    await deleteStaffMember(member.id);
-    setBackendStaff((prevStaff) =>
-      prevStaff.filter((staff) => staff.id !== member.id)
+    const confirmed = window.confirm(
+      `Are you sure you want to delete ${member.name}? This action cannot be undone.`
     );
-    alert("Staff member deleted successfully.");
-  }catch(e){
-    console.error("Failed to delete staff member:", e);
-    alert("Failed to delete staff member.");
-  }
-  }
+    if (!confirmed) return;
+
+    try {
+      await deleteStaffMember(member.id);
+      setBackendStaff((prevStaff) =>
+        prevStaff.filter((staff) => staff.id !== member.id)
+      );
+      pushToast({ type: "success", title: "Staff member deleted" });
+    } catch (error) {
+      console.error("Failed to delete staff member:", error);
+      pushToast({
+        type: "error",
+        title: "Could not delete staff member",
+        description:
+          error instanceof Error ? error.message : "Please try again.",
+      });
+    }
+  };
   const displayedStaff = backendStaff;
 
   return (
     <div className="space-y-6">
-      {/* Prototype Role Simulation Notice */}
       <div className="glass-panel rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="p-2.5 rounded-xl bg-sky-500/12 text-sky-700 shrink-0">
@@ -148,11 +150,21 @@ export const StaffPage: React.FC = () => {
           onClick={openAdd}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl shadow-xs shrink-0 cursor-pointer whitespace-nowrap"
         >
-          <UserPlus className="w-4 h-4" /> Add Staff Member
+          <UserPlus className="w-4 h-4" /> Add Staff Account
         </button>
       </div>
 
       {/* Staff Profiles Grid */}
+      {staffError && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {staffError}
+        </p>
+      )}
+      {loadingStaff ? (
+        <p className="text-sm text-slate-500">Loading staff records...</p>
+      ) : staffError ? null : displayedStaff.length === 0 ? (
+        <p className="text-sm text-slate-500">No staff accounts have been added.</p>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {displayedStaff.map((member) => {
           const isCurrent = member.id === activeUser.id;
@@ -237,6 +249,7 @@ export const StaffPage: React.FC = () => {
           );
         })}
       </div>
+      )}
 
       {/* Role Responsibility Reference Table */}
       <div className="data-surface rounded-2xl p-5 sm:p-6">
@@ -325,177 +338,67 @@ export const StaffPage: React.FC = () => {
         title={editingId ? "Edit Staff Profile" : "Add Factory Staff Member"}
         maxWidthClass="max-w-md"
       >
-        {/* <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!name.trim()) return;
-            const roleMeta =
-              ROLE_OPTIONS.find((r) => r.role === role) ?? ROLE_OPTIONS[0];
-            const existing = state.staff.find((s) => s.id === editingId);
-            saveStaffMember({
-              id: editingId,
-              name: name.trim(),
-              role,
-              roleLabel: roleMeta.label,
-              department: roleMeta.department,
-              phone: phone.trim(),
-              email:
-                email.trim() ||
-                `${name.trim().toLowerCase().replace(/\s+/g, ".")}@Anasamng.demo`,
-              status,
-              joinedDate: existing?.joinedDate || "2026-10-27",
-              avatarUrl: existing?.avatarUrl,
-            });
-            setModalOpen(false);
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              Full Name
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Folake Adenuga"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200"
-              required
-            />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              Role
-            </label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-            >
-              {ROLE_OPTIONS.map((r) => (
-                <option key={r.role} value={r.role}>
-                  {r.label} ({r.department})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Phone Number
-              </label>
-              <input
-                type="text"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200"
-                required
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                Status
-              </label>
-              <select
-                value={status}
-                onChange={(e) =>
-                  setStatus(e.target.value as "active" | "on_leave")
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-              >
-                <option value="active">Active</option>
-                <option value="on_leave">On Leave</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              Demo Email
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="staff@Anasamng.demo"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="px-4 py-2 font-medium text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer"
-            >
-              Save Profile
-            </button>
-          </div>
-        </form> */}
-        
 <form
   onSubmit={async (e) => {
     e.preventDefault();
 
-    if (!name.trim()) return;
+    if (saving || !name.trim()) return;
 
     const roleMeta =
       ROLE_OPTIONS.find((r) => r.role === role) ?? ROLE_OPTIONS[0];
 
-        const emailValue =
-      email.trim() ||
-      `${name.trim().toLowerCase().replace(/\s+/g, ".")}@Anasamng.demo`;
+    const emailValue = email.trim();
 
-      const existingBackendStaff = backendStaff.find((s)=> s.id === editingId)
+    const existingBackendStaff = backendStaff.find((s) => s.id === editingId);
 
-    // Editing an staff stored in django
     if (editingId && existingBackendStaff) {
       try {
+        setSaving(true);
         const updatedRecord = await updateStaffMember(editingId, {
-        name: name.trim(),
-        role,
-        role_label: roleMeta.label,
-        phone: phone.trim(),
-        email: emailValue,
-        department: roleMeta.department,
-        status,
-        joined_date: existingBackendStaff.joinedDate,
-        avatar_url: existingBackendStaff.avatarUrl || "",
-      });
-      
-      const convertedStaff = convertApiStaffToFrontend(updatedRecord);
+          name: name.trim(),
+          role,
+          role_label: roleMeta.label,
+          phone: phone.trim(),
+          email: emailValue,
+          department: roleMeta.department,
+          status,
+          joined_date: existingBackendStaff.joinedDate,
+          avatar_url: existingBackendStaff.avatarUrl || "",
+        });
 
-      setBackendStaff((previousStaff)=>
-        previousStaff.map((member)=> 
-          member.id === editingId ? convertedStaff : member))
-
-
-      setModalOpen(false);
-      alert("staff member updated successfully")
-} catch(error) {
-  console.error("error updating staff: ", error);
-  alert(
-        error instanceof Error
-          ? error.message
-          : "Could not update staff member."
-      );
-}
+        const convertedStaff = convertApiStaffToFrontend(updatedRecord);
+        setBackendStaff((previousStaff) =>
+          previousStaff.map((member) =>
+            member.id === editingId ? convertedStaff : member
+          )
+        );
+        setModalOpen(false);
+        pushToast({ type: "success", title: "Staff member updated" });
+      } catch (error) {
+        console.error("Could not update staff member:", error);
+        pushToast({
+          type: "error",
+          title: "Could not update staff member",
+          description:
+            error instanceof Error ? error.message : "Please try again.",
+        });
+      } finally {
+        setSaving(false);
+      }
       return;
     }
-      // CASE 3: An editing ID exists, but the record wasn't found.
-  // Do not accidentally create a new user.
-  if (editingId) {
-    alert("Could not find this staff member. Please refresh the page.");
-    return;
-  }
 
+    if (editingId) {
+      pushToast({
+        type: "error",
+        title: "Staff record not found",
+        description: "Refresh the staff list and try again.",
+      });
+      return;
+    }
 
-    // Creating a new staff member in Django.
     try {
+      setSaving(true);
       const newStaff = await createStaffMember({
         name: name.trim(),
         role,
@@ -504,30 +407,28 @@ export const StaffPage: React.FC = () => {
         email: emailValue,
         department: roleMeta.department,
         status,
-        joined_date: "2026-10-30",
+        joined_date: CURRENT_LAGOS_DATE,
         avatar_url: "",
-      }, { username: loginUsername.trim(), password: initialPassword });
+      }, {
+        username: loginUsername.trim(),
+        password: initialPassword,
+      });
 
-      // Convert Django's response into React's staff format.
       const convertedStaff = convertApiStaffToFrontend(newStaff);
-
-      // Add the new staff member to the page immediately.
-      setBackendStaff((previousStaff) => [
-        ...previousStaff,
-        convertedStaff,
-      ]);
-
+      setBackendStaff((previousStaff) => [...previousStaff, convertedStaff]);
       setModalOpen(false);
-
-      alert("Staff member saved successfully!");
+      setInitialPassword("");
+      pushToast({ type: "success", title: "Staff account created" });
     } catch (error) {
-      console.error("Error saving staff member:", error);
-
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Could not save staff member. Please try again."
-      );
+      console.error("Could not create staff account:", error);
+      pushToast({
+        type: "error",
+        title: "Could not create staff account",
+        description:
+          error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setSaving(false);
     }
   }}
   className="space-y-3 text-xs"
@@ -540,7 +441,7 @@ export const StaffPage: React.FC = () => {
       type="text"
       value={name}
       onChange={(e) => setName(e.target.value)}
-      placeholder="e.g. Folake Adenuga"
+      placeholder="Enter staff member's full name"
       className="w-full px-3 py-2 rounded-xl border border-slate-200"
       required
     />
@@ -569,9 +470,11 @@ export const StaffPage: React.FC = () => {
         Phone Number
       </label>
       <input
-        type="text"
+        type="tel"
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
+        autoComplete="tel"
+        placeholder="e.g. 0803 123 4567"
         className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200"
         required
       />
@@ -596,13 +499,13 @@ export const StaffPage: React.FC = () => {
 
   <div>
     <label className="block font-medium text-slate-700 mb-1">
-      Demo Email
+      Email Address
     </label>
     <input
       type="email"
       value={email}
       onChange={(e) => setEmail(e.target.value)}
-      placeholder="staff@Anasamng.demo"
+      placeholder="name@example.com"
       className="w-full px-3 py-2 rounded-xl border border-slate-200"
     />
   </div>
@@ -610,13 +513,15 @@ export const StaffPage: React.FC = () => {
   {!editingId && <div className="grid grid-cols-2 gap-3">
     <div>
       <label className="block font-medium text-slate-700 mb-1">Login Username</label>
-      <input type="text" autoComplete="off" value={loginUsername} onChange={(e) => setLoginUsername(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" required />
+      <input type="text" autoComplete="username" value={loginUsername} onChange={(e) => setLoginUsername(e.target.value)} placeholder="Choose a username" className="w-full px-3 py-2 rounded-xl border border-slate-200" required />
     </div>
     <div>
       <label className="block font-medium text-slate-700 mb-1">Initial Password</label>
-      <input type="password" autoComplete="new-password" minLength={12} value={initialPassword} onChange={(e) => setInitialPassword(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" required />
+      <input type="password" autoComplete="new-password" minLength={12} value={initialPassword} onChange={(e) => setInitialPassword(e.target.value)} placeholder="At least 12 characters" className="w-full px-3 py-2 rounded-xl border border-slate-200" required />
     </div>
-    <p className="col-span-2 text-[11px] text-slate-500">Set a unique username and a password of at least 12 characters. Share the credentials securely with the staff member.</p>
+    <p className="col-span-2 text-[11px] text-slate-500">
+      Choose a unique username and a password of at least 12 characters.
+    </p>
   </div>}
 
   <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -630,9 +535,10 @@ export const StaffPage: React.FC = () => {
 
     <button
       type="submit"
+      disabled={saving}
       className="px-4 py-2 font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer"
     >
-      Save Profile
+      {saving ? "Saving..." : "Save Profile"}
     </button>
   </div>
 </form>
