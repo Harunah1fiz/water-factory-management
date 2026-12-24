@@ -325,7 +325,7 @@ export const PettyCashPage: React.FC = () => {
                 </div>
 
                 {pc.expensesClaimed.length > 0 && (
-                  <div className="text-xs text-slate-600 space-y-1">
+                  <div className="max-h-40 space-y-1 overflow-y-auto overscroll-contain pr-2 text-xs text-slate-600">
                     {pc.expensesClaimed.map((item) => (
                       <div
                         key={item.id}

@@ -24,8 +24,8 @@
   }
 
   *::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 4px;
+    height: 4px;
   }
 
   *::-webkit-scrollbar-track {
@@ -34,7 +34,7 @@
 
   *::-webkit-scrollbar-thumb {
     background-color: rgba(100, 116, 139, 0.45);
-    border: 2px solid transparent;
+    border: 1px solid transparent;
     border-radius: 9999px;
     background-clip: padding-box;
   }

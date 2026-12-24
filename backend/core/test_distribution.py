@@ -1,4 +1,8 @@
+from decimal import Decimal
+
 from django.test import TestCase, TransactionTestCase
+from django.contrib.auth import get_user_model
+from django.test import Client
 from .tests import authenticated_api_client
 from .models import DailySettlement, DispatchRecord, FinishedStockMovement
 
@@ -238,6 +242,135 @@ class DistributionTests(TestCase):
             "direct-sales", dict(data, reference=t["dispatch_number"]), self.staff, 400
         )
         self.assertEqual(DirectSaleRecord.objects.count(), 1)
+
+    def admin_client(self, with_staff_profile=True):
+        if with_staff_profile:
+            user = get_user_model().objects.get(username="boss")
+        else:
+            user = get_user_model().objects.create_user(
+                username="site-admin", password="test-pass"
+            )
+        user.is_staff = True
+        user.is_superuser = True
+        user.save(update_fields=("is_staff", "is_superuser"))
+        client = Client()
+        client.force_login(user)
+        return client
+
+    def test_admin_price_correction_requires_reason_and_updates_reconciliation(self):
+        from django.contrib.admin.models import LogEntry
+
+        from .models import DistributionRoute, SettlementEvent
+
+        trip = self.trip(100)
+        self.finish(trip, sold=100)
+        statement = self.settle(trip, actual=0)
+        path = f"settlements/{statement['id']}"
+        self.create(path + "/submit", {"version": 1}, self.staff, 200)
+        self.create(path + "/finalize", {"version": 2}, expected=200)
+        url = f"/admin/core/dispatchrecord/{trip['id']}/change/"
+        client = self.admin_client()
+
+        response = client.post(
+            url,
+            {
+                "selling_price_per_bag": "310.00",
+                "price_correction_reason": "",
+                "_save": "Save",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            DispatchRecord.objects.get(pk=trip["id"]).selling_price_per_bag,
+            Decimal("230.00"),
+        )
+
+        response = client.post(
+            url,
+            {
+                "selling_price_per_bag": "310.00",
+                "price_correction_reason": "Corrected to the actual dispatch price",
+                "_save": "Save",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        corrected = DispatchRecord.objects.get(pk=trip["id"])
+        settlement = DailySettlement.objects.get(pk=statement["id"])
+        self.assertEqual(corrected.selling_price_per_bag, Decimal("310.00"))
+        self.assertEqual(settlement.statement["gross"], "31000.00")
+        self.assertEqual(settlement.statement["expected"], "30400.00")
+        self.assertEqual(settlement.statement["cash_due"], "30400.00")
+        self.assertEqual(settlement.statement["variance"], "-30400.00")
+        self.assertEqual(settlement.version, 4)
+        self.assertEqual(DistributionRoute.objects.get(pk=self.route).price, Decimal("230.00"))
+        event = SettlementEvent.objects.get(
+            settlement=settlement, action="price_correction"
+        )
+        self.assertIn("actual dispatch price", event.reason)
+        admin_log = LogEntry.objects.filter(object_id=str(trip["id"])).latest(
+            "action_time"
+        )
+        self.assertIn("actual dispatch price", admin_log.get_change_message())
+
+    def test_admin_price_correction_revises_bulk_line_without_changing_quantities(self):
+        from .models import DailyDistribution, DailyDistributionLine
+        from uuid import uuid4
+
+        trip = self.trip(100)
+        self.finish(trip, sold=100)
+        self.create(
+            "daily-distributions",
+            {
+                "truck": "T",
+                "driver": "D",
+                "date": trip["date"],
+                "request_id": str(uuid4()),
+                "loaded": 850,
+                "sold": 850,
+                "returned": 0,
+                "damaged": 0,
+                "missing": 0,
+                "carry": 0,
+                "trip_count": 5,
+                "lines": [
+                    {"route": self.route, "price": "230.00", "sold": 850}
+                ],
+                "recorded_ids": [trip["id"]],
+                "submit": False,
+            },
+            self.staff,
+        )
+        statement = self.settle(trip, actual=0)
+        original_distribution = DailyDistribution.objects.get(current=True)
+        original_line = DailyDistributionLine.objects.get(
+            distribution=original_distribution
+        )
+
+        response = self.admin_client(with_staff_profile=False).post(
+            f"/admin/core/dispatchrecord/{trip['id']}/change/",
+            {
+                "selling_price_per_bag": "310.00",
+                "price_correction_reason": "Corrected historical route price",
+                "_save": "Save",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        original_distribution.refresh_from_db()
+        revised = DailyDistribution.objects.get(current=True)
+        revised_lines = list(revised.lines.order_by("price"))
+        settlement = DailySettlement.objects.get(pk=statement["id"])
+        self.assertFalse(original_distribution.current)
+        self.assertEqual(original_line.price, Decimal("230.00"))
+        self.assertEqual(sum(line.sold for line in revised_lines), 850)
+        self.assertEqual(sum(line.recorded for line in revised_lines), 100)
+        corrected_trip_line = next(
+            line for line in revised_lines if line.price == Decimal("310.00")
+        )
+        self.assertEqual(corrected_trip_line.sold, 100)
+        self.assertEqual(corrected_trip_line.recorded, 100)
+        self.assertEqual(settlement.statement["distribution"], revised.pk)
+        self.assertEqual(settlement.statement["gross"], "203500.00")
 
 
 class DistributionUpgradeTests(TransactionTestCase):

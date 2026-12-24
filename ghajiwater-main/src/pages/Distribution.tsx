@@ -1474,7 +1474,7 @@ export function Distribution({
                     </div>
 
                     {expanded === d.key && (
-                      <div className="space-y-3 rounded-xl bg-slate-50 p-3">
+                      <div className="max-h-64 space-y-3 overflow-y-auto overscroll-contain rounded-xl bg-slate-50 p-3 pr-2">
                         {d.bulk && (
                           <section className="space-y-1 text-xs">
                             <h5 className="font-bold text-slate-900">
