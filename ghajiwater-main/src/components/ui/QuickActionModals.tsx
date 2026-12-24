@@ -1,3 +1,4 @@
+import { LoadTrip } from "../../pages/Distribution";
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useFactory } from '../../context/FactoryContext';
@@ -27,7 +28,7 @@ export const QuickActionModals: React.FC = () => {
     createProductionBatch,
     recordPackingSession,
     submitExpense,
-    dispatchTruck,
+
     recordDirectSale,
   } = useFactory();
 
@@ -115,22 +116,7 @@ export const QuickActionModals: React.FC = () => {
   const [expNotes, setExpNotes] = useState('');
   const [expError, setExpError] = useState('');
 
-  // 5. Dispatch form state
-  const [dspDateTime, setDspDateTime] = useState(`${CURRENT_LAGOS_DATE}T08:30`);
-  const [dspTruckId, setDspTruckId] = useState(state.trucks[0]?.id || '');
-  const [dspDriverId, setDspDriverId] = useState(state.drivers[0]?.id || '');
-  const [dspBags, setDspBags] = useState('950');
-  const [dspDest, setDspDest] = useState('Agege / Pen Cinema Route');
-  const [dspCustSummary, setDspCustSummary] = useState(
-    'Route Cooler & Depot Customers'
-  );
-  const [dspPrice, setDspPrice] = useState(
-    String(state.settings.standardBagSellingPrice)
-  );
-  const [dspFuel, setDspFuel] = useState('18000');
-  const [dspOverride, setDspOverride] = useState('');
-  const [dspError, setDspError] = useState('');
-
+  const [saleRoute,setSaleRoute] = useState("");
   // 6. Direct sale form state
   const [salDate, setSalDate] = useState(CURRENT_LAGOS_DATE);
   const [salCustomerId, setSalCustomerId] = useState(state.customers[0]?.id || '');
@@ -169,14 +155,6 @@ export const QuickActionModals: React.FC = () => {
   const pckTotalWage = Math.round(pckBagsNum * (Number(pckRate) || 0));
   const exceedsBatchAvailable =
     selectedBatch !== undefined && pckBagsNum > availableUnpackedInBatch;
-
-  // Derived dispatch preview
-  const selectedTruck = state.trucks.find((t) => t.id === dspTruckId);
-  const dspBagsNum = Number(dspBags) || 0;
-  const exceedsCapacity = selectedTruck
-    ? dspBagsNum > selectedTruck.capacityBags
-    : false;
-  const exceedsStock = dspBagsNum > currentFinishedStock;
 
   // Derived direct sale preview
   const salGross = (Number(salQty) || 0) * (Number(salPrice) || 0);
@@ -1138,215 +1116,7 @@ export const QuickActionModals: React.FC = () => {
         </form>
       </Modal>
 
-      {/* 5. DISPATCH TRUCK MODAL */}
-      <Modal
-        open={quickModal === 'dispatch'}
-        onClose={close}
-        title="Dispatch Distribution Truck"
-        subtitle={`Available Finished Stock: ${formatNumber(currentFinishedStock)} bags`}
-        maxWidthClass="max-w-xl"
-      >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setDspError('');
-            if (dspBagsNum <= 0) {
-              setDspError('Enter bags loaded greater than zero.');
-              return;
-            }
-            if (exceedsStock) {
-              setDspError('Loaded quantity exceeds available finished stock. Reduce the quantity before dispatching.');
-              return;
-            }
-            if (exceedsCapacity && !dspOverride.trim()) {
-              setDspError(
-                'Quantity exceeds truck capacity. Enter a mandatory authorised override explanation below.'
-              );
-              return;
-            }
-            const ok = await dispatchTruck({
-              dateTime: dspDateTime,
-              driverId: dspDriverId,
-              truckId: dspTruckId,
-              bagsLoaded: dspBagsNum,
-              capacityOverrideReason: dspOverride.trim() || undefined,
-              destination: dspDest.trim(),
-              customerSummary: dspCustSummary.trim(),
-              sellingPricePerBag: Number(dspPrice) || 350,
-              estimatedFuelAndTripExpense: Number(dspFuel) || 0,
-            });
-            if (ok) {
-              setDspOverride('');
-              close();
-            }
-          }}
-          className="space-y-4"
-        >
-          {dspError && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-              {dspError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Dispatch Date & Time
-              </label>
-              <input
-                type="datetime-local"
-                value={dspDateTime}
-                onChange={(e) => setDspDateTime(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Truck (Capacity)
-              </label>
-              <select
-                value={dspTruckId}
-                onChange={(e) => {
-                  setDspTruckId(e.target.value);
-                  const trk = state.trucks.find((t) => t.id === e.target.value);
-                  if (trk) setDspDriverId(trk.assignedDriverId);
-                }}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white"
-              >
-                {state.trucks.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.truckCode} ({t.registrationNumber}) — Cap:{' '}
-                    {formatNumber(t.capacityBags)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Assigned Driver
-              </label>
-              <select
-                value={dspDriverId}
-                onChange={(e) => setDspDriverId(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white"
-              >
-                {state.drivers.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Bags Loaded
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={dspBags}
-                onChange={(e) => setDspBags(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-200"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Route / Destination
-              </label>
-              <input
-                type="text"
-                value={dspDest}
-                onChange={(e) => setDspDest(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Route Selling Price / Bag (₦)
-              </label>
-              <input
-                type="number"
-                min="50"
-                value={dspPrice}
-                onChange={(e) => setDspPrice(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-200"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Fuel & Route Allowance (₦)
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={dspFuel}
-                onChange={(e) => setDspFuel(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Target Customers / Delivery Notes
-              </label>
-              <input
-                type="text"
-                value={dspCustSummary}
-                onChange={(e) => setDspCustSummary(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200"
-              />
-            </div>
-          </div>
-
-          {(exceedsCapacity || exceedsStock) && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
-              <div className="flex items-start gap-2 text-xs text-amber-900 font-medium">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span>
-                  {exceedsCapacity &&
-                    `Loaded quantity (${formatNumber(
-                      dspBagsNum
-                    )}) exceeds ${selectedTruck?.truckCode} single-load capacity (${formatNumber(
-                      selectedTruck?.capacityBags || 0
-                    )} bags). `}
-                  {exceedsStock &&
-                    `Loaded quantity exceeds current finished stock (${formatNumber(
-                      currentFinishedStock
-                    )} bags). `}
-                  {exceedsStock ? 'Stock shortages cannot be overridden.' : 'Authorised capacity override reason required:'}
-                </span>
-              </div>
-              {exceedsCapacity && <input
-                type="text"
-                placeholder="e.g. Multi-shuttle route sheet (2 turns) authorised by Factory Manager"
-                value={dspOverride}
-                onChange={(e) => setDspOverride(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-white rounded-lg border border-amber-300"
-                required
-              />}
-            </div>
-          )}
-
-          <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={close}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer"
-            >
-              Confirm Dispatch
-            </button>
-          </div>
-        </form>
-      </Modal>
+      {quickModal === 'dispatch' && <LoadTrip close={close} />}
 
       {/* 6. RECORD DIRECT SALE MODAL */}
       <Modal
@@ -1370,6 +1140,7 @@ export const QuickActionModals: React.FC = () => {
             }
             const ok = await recordDirectSale({
               date: salDate,
+              route: Number(saleRoute) || undefined,
               customerId: salCustomerId,
               quantityBags: Number(salQty),
               pricePerBag: Number(salPrice) || 350,
@@ -1383,6 +1154,16 @@ export const QuickActionModals: React.FC = () => {
           }}
           className="space-y-4"
         >
+          <label>Route pricing
+            <select className="w-full border rounded-lg p-2" value={saleRoute} onChange={e=>{
+              setSaleRoute(e.target.value);
+              const price=state.routes?.find(r=>String(r.id)===e.target.value)?.price ?? String(state.settings.standardBagSellingPrice);
+              setSalPrice(price); setSalPaid(String(Math.max(0,Number(price)*Number(salQty)-Number(salDiscount))));
+            }}>
+              <option value="">Factory gate</option>
+              {state.routes?.filter(r=>r.active).map(r=><option key={r.id} value={r.id}>{r.name} · ₦{r.price}</option>)}
+            </select>
+          </label>
           {salError && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
               {salError}
@@ -1476,6 +1257,7 @@ export const QuickActionModals: React.FC = () => {
               <input
                 type="number"
                 min="50"
+                readOnly={!!saleRoute}
                 value={salPrice}
                 onChange={(e) => setSalPrice(e.target.value)}
                 className="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-200"

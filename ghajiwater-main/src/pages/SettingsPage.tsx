@@ -232,7 +232,8 @@ export const SettingsPage: React.FC = () => {
                 </div>
                 <input
                   type="number"
-                  min="100"
+                  min="1"
+                  disabled={trk.status==="on_trip"}
                   defaultValue={trk.capacityBags}
                   onBlur={(e) => {
                     const nextCap = Number(e.target.value);

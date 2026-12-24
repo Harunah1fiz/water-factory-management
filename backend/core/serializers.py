@@ -143,8 +143,13 @@ class FactoryTruckSerializer(serializers.ModelSerializer):
 
 class DispatchRecordSerializer(serializers.ModelSerializer):
     truck_id = serializers.CharField(source="truck.external_id", read_only=True)
-    truck_code = serializers.CharField(source="truck.truck_code", read_only=True)
-    truck_capacity = serializers.IntegerField(source="truck.capacity_bags", read_only=True)
+    route_id = serializers.IntegerField(read_only=True)
+    truck_code = serializers.SerializerMethodField()
+    truck_capacity = serializers.IntegerField(source="capacity_at_load", read_only=True)
+
+    def get_truck_code(self, obj):
+        return obj.code_at_load or obj.truck.truck_code
+
     class Meta:
         model = DispatchRecord
         fields = "__all__"

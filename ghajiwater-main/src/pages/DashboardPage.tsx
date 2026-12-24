@@ -1,3 +1,4 @@
+import { DistributionSummary } from "./Distribution";
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -39,6 +40,7 @@ import {
 import {
   formatKg,
   formatLagosDate,
+  formatCompactNaira,
   formatNaira,
   formatNumber,
   formatTonnes,
@@ -57,7 +59,7 @@ const DONUT_COLORS = [
 export const DashboardPage: React.FC = () => {
   const {
     state,
-    activeUser,
+    activeUser, canAccessPage,
     dateFilter,
     setDatePreset,
     setCustomDateRange,
@@ -108,24 +110,16 @@ export const DashboardPage: React.FC = () => {
     };
   }, [periodBatches, state.packingSessions, dateFilter]);
 
-  // Revenue & Profit Trend Chart Data (chronological dates across demo dataset)
   const revenueTrendData = useMemo(() => {
-    const dates = new Set<string>([
-      '2026-10-14',
-      '2026-10-15',
-      '2026-10-21',
-      '2026-10-22',
-      '2026-10-24',
-      '2026-10-25',
-      '2026-10-26',
-      '2026-10-27',
-    ]);
+    const dates = new Set<string>();
+    state.expenses.forEach(e=>dates.add(e.date));
     state.directSales.forEach((s) => dates.add(s.date));
     state.dispatches.forEach((d) => dates.add(d.date));
+    state.daily?.forEach(d=>dates.add(d.date));
 
     const sortedDates = Array.from(dates)
       .filter((d) =>
-        dateFilter.preset === 'today' ? d >= '2026-10-24' : isWithinDateFilter(d, dateFilter)
+        isWithinDateFilter(d, dateFilter)
       )
       .sort();
 
@@ -216,14 +210,19 @@ export const DashboardPage: React.FC = () => {
     }
 
     const discrepancyTrips = state.dispatches.filter(
-      (d) => d.status === 'discrepancy' || d.status === 'dispatched'
+      (d) => d.trip_number ? !state.settlements?.some(s=>s.id===d.settlement && s.status==='finalized') : d.status !== 'reconciled'
     );
-    if (discrepancyTrips.length > 0) {
+    const outstanding = new Set(discrepancyTrips.map(t=>t.date+"/"+t.truckId));
+    for (const day of state.daily||[]) {
+      if (!state.settlements?.some(s=>s.distribution===day.id&&s.status==="finalized"))
+        outstanding.add(day.date+"/"+day.truck);
+    }
+    if (outstanding.size > 0) {
       list.push({
         id: 'al-trk',
         severity: 'critical',
-        title: `${discrepancyTrips.length} truck trip(s) open or with variance`,
-        detail: `Includes DSP-2026-087 (30 bags & ₦14,500 variance) and active route TRK-03.`,
+        title: `${outstanding.size} truck day(s) open or with variance`,
+        detail: `Review trip outcomes and outstanding daily statements.`,
         actionLabel: 'Reconcile Trips',
         onClick: () => navigateTo('trucks-dispatch'),
       });
@@ -248,15 +247,16 @@ export const DashboardPage: React.FC = () => {
     (r) => r.remainingWeightKg > 0
   ).length;
 
+  const finance = canAccessPage("reports");
   const kpiCards = [
     {
       id: 'rev',
       label: 'Total Net Sales Revenue',
-      value: formatNaira(financials.netSales),
+      value: formatCompactNaira(financials.netSales),
       sub: `${formatNumber(financials.totalBagsSold)} bags sold (${formatNumber(
         financials.directBagsSold
       )} gate · ${formatNumber(financials.truckBagsSold)} fleet)`,
-      delta: '+11.4% vs prior period',
+      delta: 'Selected period',
       positive: true,
       icon: Wallet,
       tooltip:
@@ -265,9 +265,9 @@ export const DashboardPage: React.FC = () => {
     {
       id: 'cogs',
       label: 'Cost of Goods Sold (COGS)',
-      value: formatNaira(financials.cogs),
+      value: formatCompactNaira(financials.cogs),
       sub: `Est. ${formatNaira(financials.unitProductionCostEstimate, true)} production cost / bag`,
-      delta: '+4.2% volume-adjusted',
+      delta: 'Estimated',
       positive: true,
       icon: Calculator,
       tooltip:
@@ -276,9 +276,9 @@ export const DashboardPage: React.FC = () => {
     {
       id: 'gp',
       label: 'Gross Profit',
-      value: formatNaira(financials.grossProfit),
+      value: formatCompactNaira(financials.grossProfit),
       sub: `${financials.grossMarginPct.toFixed(1)}% gross margin on net sales`,
-      delta: '+14.8% vs prior period',
+      delta: 'Selected period',
       positive: financials.grossProfit >= 0,
       icon: TrendingUp,
       tooltip: 'Gross Profit = Net Sales Revenue minus Cost of Goods Sold (COGS).',
@@ -286,25 +286,26 @@ export const DashboardPage: React.FC = () => {
     {
       id: 'np',
       label: 'Estimated Net Profit',
-      value: formatNaira(financials.estimatedNetProfit),
+      value: formatCompactNaira(financials.estimatedNetProfit),
       sub: `${financials.netMarginPct.toFixed(1)}% net margin · Cash flow: ${formatNaira(
         financials.netCashFlow
       )}`,
-      delta: financials.estimatedNetProfit >= 0 ? '+9.6% vs prior period' : 'Period deficit',
+      delta: financials.estimatedNetProfit >= 0 ? 'Estimated' : 'Period deficit',
       positive: financials.estimatedNetProfit >= 0,
       icon: Coins,
       tooltip:
-        'Estimated Net Profit = Gross Profit minus approved/paid operating expenses and route diesel costs.',
+        'Estimated Net Profit = Gross Profit minus approved/paid operating expenses and distribution deductions.',
     },
   ];
 
   return (
     <div className="space-y-6">
+      <DistributionSummary filter={dateFilter} />
       {/* Welcome & Date Filter Strip */}
       <section className="glass-panel rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="text-xs font-medium text-sky-700">
-            Tuesday, 27 October 2026 · {state.settings.location}
+            {new Date().toLocaleDateString('en-GB',{dateStyle:'full', timeZone:'Africa/Lagos'})} · {state.settings.location}
           </div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-0.5">
             Good morning, {activeUser.name}
@@ -367,7 +368,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 4 Financial KPI Glass Cards */}
+      {finance && <>
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
@@ -434,6 +435,7 @@ export const DashboardPage: React.FC = () => {
         })}
       </section>
 
+      </>}
       {/* Quick Actions Bar */}
       <section className="data-surface rounded-2xl p-4">
         <div className="flex items-center justify-between mb-3">
@@ -476,7 +478,9 @@ export const DashboardPage: React.FC = () => {
               label: 'Direct Sale',
               icon: ShoppingBag,
             },
-          ].map((btn) => {
+          ].filter(btn => !(btn.id==='dispatch' && activeUser.role==='accountant') && canAccessPage(
+            ({purchase:'raw-materials',production:'production',packing:'packing-wages',expense:'expenses',dispatch:'trucks-dispatch',sale:'sales-customers'} as const)[btn.id]
+          )).map((btn) => {
             const Icon = btn.icon;
             return (
               <button
@@ -495,7 +499,7 @@ export const DashboardPage: React.FC = () => {
 
       {/* Main Chart + Operational Alerts Grid */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Revenue & Net Profit Interactive Chart */}
+        {finance && <>
         <div className="lg:col-span-2 data-surface rounded-2xl p-5 sm:p-6 flex flex-col">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
             <div>
@@ -585,6 +589,7 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
+        </>}
         {/* Operational Alerts Panel */}
         <div className="data-surface rounded-2xl p-5 sm:p-6 flex flex-col">
           <div className="flex items-center justify-between mb-4">

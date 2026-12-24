@@ -113,6 +113,10 @@ export interface RawMaterialsSnapshot {
 }
 
 function apiError(message: string, body: string): Error {
+  if (/^\s*<!doctype html|^\s*<html\b/i.test(body)) {
+    return new Error(`${message} The server returned an HTML error page instead of API data. Check the Django server log for details.`);
+  }
+
   try {
     const parsed = JSON.parse(body) as Record<string, unknown>;
     return new Error(Object.entries(parsed).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`).join("; "));
@@ -273,61 +277,12 @@ export async function getFleetDrivers(): Promise<Driver[]> {
   return records.map(convertApiDriver);
 }
 
-export async function saveFleetDriver(driver: Driver): Promise<Driver> {
-  const securityHeaders = await csrfHeaders();
-  const response = await fetch(`${API_BASE_URL}/drivers/`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...securityHeaders },
-    body: JSON.stringify({
-      external_id: driver.id,
-      name: driver.name,
-      phone: driver.phone,
-      license_number: driver.licenseNumber,
-      assigned_truck_id: driver.assignedTruckId,
-      commission_rate_per_bag: driver.commissionRatePerBag ?? 4,
-    }),
-  });
-  if (!response.ok) throw apiError("Could not save driver commission settings.", await response.text());
-  return convertApiDriver(await response.json() as FleetDriverApiRecord);
-}
-
 export async function getDriverCommissions(): Promise<DriverCommission[]> {
   const response = await fetch(`${API_BASE_URL}/driver-commissions/`, { credentials: "include" });
   if (!response.ok) throw apiError("Could not load driver commission history.", await response.text());
   const records = await response.json() as DriverCommissionApiRecord[];
   return records.map(convertApiDriverCommission);
 }
-
-export async function createDriverCommission(input: {
-  driver: Driver;
-  dispatchNumber: string;
-  deliveryDate: string;
-  bagsDelivered: number;
-}): Promise<DriverCommission> {
-  const securityHeaders = await csrfHeaders();
-  const response = await fetch(`${API_BASE_URL}/driver-commissions/`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...securityHeaders },
-    body: JSON.stringify({
-      external_id: input.driver.id,
-      name: input.driver.name,
-      phone: input.driver.phone,
-      license_number: input.driver.licenseNumber,
-      assigned_truck_id: input.driver.assignedTruckId,
-      commission_rate_per_bag: input.driver.commissionRatePerBag ?? 4,
-      dispatch_number: input.dispatchNumber,
-      delivery_date: input.deliveryDate,
-      bags_delivered: input.bagsDelivered,
-    }),
-  });
-  if (!response.ok) throw apiError("Could not record driver commission.", await response.text());
-  return convertApiDriverCommission(await response.json() as DriverCommissionApiRecord);
-}
-
-
-
 
 export type NewStaffApiRecord = Omit<StaffApiRecord, "id">
 
@@ -556,13 +511,11 @@ export async function markExpensePaidApi(id:string,actorName:string,actorRole:st
 
 interface TruckApiRecord {external_id:string;truck_code:string;registration_number:string;model:string;capacity_bags:number;assigned_driver_id:string;status:Truck["status"];maintenance_notes:string}
 const convertTruck=(r:TruckApiRecord):Truck=>({id:r.external_id,truckCode:r.truck_code,registrationNumber:r.registration_number,model:r.model,capacityBags:r.capacity_bags,assignedDriverId:r.assigned_driver_id,status:r.status,maintenanceNotes:r.maintenance_notes});
-const truckPayload=(t:Truck)=>({external_id:t.id,truck_code:t.truckCode,registration_number:t.registrationNumber,model:t.model,capacity_bags:t.capacityBags,assigned_driver_id:t.assignedDriverId,status:t.status,maintenance_notes:t.maintenanceNotes});
 export async function getTrucks():Promise<Truck[]>{const r=await fetch(API_BASE_URL+"/trucks/",{credentials:"include"});if(!r.ok)throw apiError("Could not load trucks.",await r.text());return(await r.json() as TruckApiRecord[]).map(convertTruck)}
-export async function saveTruckApi(t:Truck):Promise<Truck>{const r=await fetch(API_BASE_URL+"/trucks/",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify(truckPayload(t))});if(!r.ok)throw apiError("Could not save truck.",await r.text());return convertTruck(await r.json() as TruckApiRecord)}
-interface DispatchApiRecord {id:number;dispatch_number:string;date_time:string;date:string;driver_id:string;driver_name:string;truck_id:string;truck_code:string;truck_capacity:number;bags_loaded:number;capacity_override_reason:string;destination:string;customer_summary:string;selling_price_per_bag:string;estimated_fuel_and_trip_expense:string;status:DispatchTrip["status"];reconciliation:TripReconciliation|null}
-const convertDispatch=(r:DispatchApiRecord):DispatchTrip=>({id:String(r.id),dispatchNumber:r.dispatch_number,dateTime:r.date_time,date:r.date,driverId:r.driver_id,driverName:r.driver_name,truckId:r.truck_id,truckCode:r.truck_code,truckCapacity:r.truck_capacity,bagsLoaded:r.bags_loaded,capacityOverrideReason:r.capacity_override_reason,destination:r.destination,customerSummary:r.customer_summary,sellingPricePerBag:Number(r.selling_price_per_bag),estimatedFuelAndTripExpense:Number(r.estimated_fuel_and_trip_expense),status:r.status,reconciliation:r.reconciliation??undefined});
+export async function saveTruckApi(t:Truck):Promise<Truck>{const r=await fetch(API_BASE_URL+"/trucks/"+encodeURIComponent(t.id)+"/",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify({capacity_bags:t.capacityBags})});if(!r.ok)throw apiError("Could not save truck.",await r.text());return convertTruck(await r.json() as TruckApiRecord)}
+interface DispatchApiRecord extends Pick<DispatchTrip,"route_id"|"registration_at_load"|"trip_number"|"carry_in"|"settlement"|"outcome"> {id:number;dispatch_number:string;date_time:string;date:string;driver_id:string;driver_name:string;truck_id:string;truck_code:string;truck_capacity:number;bags_loaded:number;capacity_override_reason:string;destination:string;customer_summary:string;selling_price_per_bag:string;estimated_fuel_and_trip_expense:string;status:DispatchTrip["status"];reconciliation:TripReconciliation|null}
+const convertDispatch=(r:DispatchApiRecord):DispatchTrip=>({route_id:r.route_id,registration_at_load:r.registration_at_load,trip_number:r.trip_number,carry_in:r.carry_in,settlement:r.settlement,outcome:r.outcome,id:String(r.id),dispatchNumber:r.dispatch_number,dateTime:r.date_time,date:r.date,driverId:r.driver_id,driverName:r.driver_name,truckId:r.truck_id,truckCode:r.truck_code,truckCapacity:r.truck_capacity,bagsLoaded:r.bags_loaded,capacityOverrideReason:r.capacity_override_reason,destination:r.destination,customerSummary:r.customer_summary,sellingPricePerBag:Number(r.selling_price_per_bag),estimatedFuelAndTripExpense:Number(r.estimated_fuel_and_trip_expense),status:r.status,reconciliation:r.reconciliation??undefined});
 export async function getDispatches():Promise<DispatchTrip[]>{const r=await fetch(API_BASE_URL+"/dispatches/",{credentials:"include"});if(!r.ok)throw apiError("Could not load dispatches.",await r.text());return(await r.json() as DispatchApiRecord[]).map(convertDispatch)}
-export async function createDispatch(input:Omit<DispatchTrip,"id"|"status"|"reconciliation"|"truckCode"|"truckCapacity"> & {recordedBy:string}):Promise<DispatchTrip>{const r=await fetch(API_BASE_URL+"/dispatches/",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify({dispatch_number:input.dispatchNumber,date_time:input.dateTime,date:input.date,driver_id:input.driverId,driver_name:input.driverName,truck_external_id:input.truckId,bags_loaded:input.bagsLoaded,capacity_override_reason:input.capacityOverrideReason??"",destination:input.destination,customer_summary:input.customerSummary,selling_price_per_bag:input.sellingPricePerBag,estimated_fuel_and_trip_expense:input.estimatedFuelAndTripExpense,recorded_by:input.recordedBy})});if(!r.ok)throw apiError("Could not dispatch truck.",await r.text());return convertDispatch(await r.json() as DispatchApiRecord)}
 export async function reconcileDispatchApi(id:string,reconciliation:TripReconciliation):Promise<DispatchTrip>{const r=await fetch(API_BASE_URL+"/dispatches/",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify({id:Number(id),reconciliation})});if(!r.ok)throw apiError("Could not reconcile dispatch.",await r.text());return convertDispatch(await r.json() as DispatchApiRecord)}
 interface CustomerApiRecord {id:number;external_id:string;name:string;category:Customer["category"];phone:string;location:string;opening_balance:string}
 const convertCustomer=(r:CustomerApiRecord):Customer=>({id:r.external_id,name:r.name,category:r.category,phone:r.phone,location:r.location,openingBalance:Number(r.opening_balance)});
@@ -571,7 +524,7 @@ export async function saveCustomerApi(c:Customer):Promise<Customer>{const r=awai
 interface SaleApiRecord {id:number;reference:string;date:string;customer_id:string;customer_name:string;quantity_bags:number;price_per_bag:string;discount:string;is_return_or_refund:boolean;total_value:string;payment_method:DirectSale["paymentMethod"];amount_paid:string;outstanding_balance:string;responsible_staff:string;notes:string}
 const convertSale=(r:SaleApiRecord):DirectSale=>({id:String(r.id),reference:r.reference,date:r.date,customerId:r.customer_id,customerName:r.customer_name,quantityBags:r.quantity_bags,pricePerBag:Number(r.price_per_bag),discount:Number(r.discount),isReturnOrRefund:r.is_return_or_refund,totalValue:Number(r.total_value),paymentMethod:r.payment_method,amountPaid:Number(r.amount_paid),outstandingBalance:Number(r.outstanding_balance),responsibleStaff:r.responsible_staff,notes:r.notes});
 export async function getDirectSales():Promise<DirectSale[]>{const r=await fetch(API_BASE_URL+"/direct-sales/",{credentials:"include"});if(!r.ok)throw apiError("Could not load direct sales.",await r.text());return(await r.json() as SaleApiRecord[]).map(convertSale)}
-export async function createDirectSale(s:DirectSale):Promise<DirectSale>{const r=await fetch(API_BASE_URL+"/direct-sales/",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify({reference:s.reference,date:s.date,customer_external_id:s.customerId,quantity_bags:s.quantityBags,price_per_bag:s.pricePerBag,discount:s.discount,is_return_or_refund:s.isReturnOrRefund,payment_method:s.paymentMethod,amount_paid:s.amountPaid,responsible_staff:s.responsibleStaff,notes:s.notes})});if(!r.ok)throw apiError("Could not save direct sale.",await r.text());return convertSale(await r.json() as SaleApiRecord)}
+export async function createDirectSale(s:DirectSale):Promise<DirectSale>{const r=await fetch(API_BASE_URL+"/direct-sales/",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify({route:s.route,reference:s.reference,date:s.date,customer_external_id:s.customerId,quantity_bags:s.quantityBags,price_per_bag:s.pricePerBag,discount:s.discount,is_return_or_refund:s.isReturnOrRefund,payment_method:s.paymentMethod,amount_paid:s.amountPaid,responsible_staff:s.responsibleStaff,notes:s.notes})});if(!r.ok)throw apiError("Could not save direct sale.",await r.text());return convertSale(await r.json() as SaleApiRecord)}
 interface PaymentApiRecord {id:number;reference:string;date:string;customer_id:string;customer_name:string;amount:string;payment_method:CustomerPayment["paymentMethod"];notes:string;recorded_by:string}
 const convertCustomerPayment=(r:PaymentApiRecord):CustomerPayment=>({id:String(r.id),reference:r.reference,date:r.date,customerId:r.customer_id,customerName:r.customer_name,amount:Number(r.amount),paymentMethod:r.payment_method,notes:r.notes,recordedBy:r.recorded_by});
 export async function getCustomerPayments():Promise<CustomerPayment[]>{const r=await fetch(API_BASE_URL+"/customer-payments/",{credentials:"include"});if(!r.ok)throw apiError("Could not load customer payments.",await r.text());return(await r.json() as PaymentApiRecord[]).map(convertCustomerPayment)}
@@ -586,3 +539,13 @@ const convertPettyAdvance=(r:PettyAdvanceApiRecord):PettyCashAdvance=>({id:r.ext
 export async function getPettyCashAdvances():Promise<PettyCashAdvance[]>{const r=await fetch(API_BASE_URL+"/petty-cash/advances/",{credentials:"include"});if(!r.ok)throw apiError("Could not load petty cash advances.",await r.text());return(await r.json() as PettyAdvanceApiRecord[]).map(convertPettyAdvance)}
 export async function createPettyCashAdvance(a:PettyCashAdvance):Promise<PettyCashAdvance>{const r=await fetch(API_BASE_URL+"/petty-cash/advances/",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify({external_id:a.id,reference:a.reference,date:a.date,recipient:a.recipient,purpose:a.purpose,cash_issued:a.cashIssued,expenses_claimed:a.expensesClaimed,authorised_deductions:a.authorisedDeductions,cash_returned:a.cashReturned,status:a.status,notes:a.notes})});if(!r.ok)throw apiError("Could not issue petty cash advance.",await r.text());return convertPettyAdvance(await r.json() as PettyAdvanceApiRecord)}
 export async function reconcilePettyCashAdvanceApi(a:PettyCashAdvance):Promise<PettyCashAdvance>{const r=await fetch(API_BASE_URL+"/petty-cash/advances/",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json",...(await csrfHeaders())},body:JSON.stringify({id:a.id,expenses_claimed:a.expensesClaimed,authorised_deductions:a.authorisedDeductions,cash_returned:a.cashReturned,status:a.status,notes:a.notes})});if(!r.ok)throw apiError("Could not reconcile petty cash advance.",await r.text());return convertPettyAdvance(await r.json() as PettyAdvanceApiRecord)}
+
+export async function fleetApi<T>(path:string, body?:object, method=body?"POST":"GET"):Promise<T> {
+  const response=await fetch(API_BASE_URL+"/"+path,{
+    method,credentials:"include",
+    headers:body?{"Content-Type":"application/json",...await csrfHeaders()}:undefined,
+    body:body?JSON.stringify(body):undefined,
+  });
+  if (!response.ok) throw apiError("Distribution request failed.",await response.text());
+  return response.json();
+}

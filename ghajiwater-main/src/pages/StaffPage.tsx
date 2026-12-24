@@ -1,6 +1,6 @@
 import { Edit3, ShieldCheck, UserCheck, UserPlus, Trash2 } from "lucide-react";
 import React, { useEffect, useState } from "react";
-import { Modal, UserAvatar } from "../components/ui/Modal";
+import { ConfirmDialog, Modal, UserAvatar } from "../components/ui/Modal";
 import { useFactory } from "../context/FactoryContext";
 import { StaffMember, UserRole } from "../types";
 import { CURRENT_LAGOS_DATE } from "../utils/formatters";
@@ -103,14 +103,10 @@ export const StaffPage: React.FC = () => {
     setModalOpen(true);
   };
 
+  const [deleteTarget,setDeleteTarget]=useState<StaffMember>();
   const handleDeleteStaff = async (member: StaffMember) => {
     const isBackendStaff = backendStaff.some((staff) => staff.id === member.id);
     if (!isBackendStaff) return;
-
-    const confirmed = window.confirm(
-      `Are you sure you want to delete ${member.name}? This action cannot be undone.`
-    );
-    if (!confirmed) return;
 
     try {
       await deleteStaffMember(member.id);
@@ -126,12 +122,16 @@ export const StaffPage: React.FC = () => {
         description:
           error instanceof Error ? error.message : "Please try again.",
       });
+      throw error;
     }
   };
   const displayedStaff = backendStaff;
 
   return (
     <div className="space-y-6">
+      {deleteTarget&&<ConfirmDialog open title="Delete staff member" confirmLabel="Delete staff member" variant="danger"
+        description={`Delete ${deleteTarget.name}'s staff record and disable their linked login? This cannot be undone.`}
+        onClose={()=>setDeleteTarget(undefined)} onConfirm={()=>handleDeleteStaff(deleteTarget)}/>}
       <div className="glass-panel rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="p-2.5 rounded-xl bg-sky-500/12 text-sky-700 shrink-0">
@@ -210,7 +210,7 @@ export const StaffPage: React.FC = () => {
   {backendStaff.some((staff) => staff.id === member.id) && (
     <button
       type="button"
-      onClick={() => handleDeleteStaff(member)}
+      onClick={() => setDeleteTarget(member)}
       className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
       aria-label={`Delete ${member.name}`}
       title="Delete staff member"

@@ -1,4 +1,5 @@
 import { Download, Printer } from "lucide-react";
+import { DistributionSummary } from "./Distribution";
 import React, { useMemo, useState } from "react";
 import {
   Bar,
@@ -59,35 +60,28 @@ export const ReportsPage: React.FC = () => {
     return state.drivers
       .filter((d) => driverFilter === "all" || d.id === driverFilter)
       .map((drv) => {
-        const trips = state.dispatches.filter((t) => t.driverId === drv.id);
-        const bagsLoaded = trips.reduce((s, t) => s + t.bagsLoaded, 0);
-        const bagsSold = trips.reduce(
-          (s, t) => s + (t.reconciliation?.bagsSold ?? 0),
-          0,
-        );
-        const grossRev = trips.reduce(
-          (s, t) =>
-            s +
-            (t.reconciliation
-              ? t.reconciliation.bagsSold * t.sellingPricePerBag
-              : 0),
-          0,
-        );
-        const fuelCost = trips.reduce(
-          (s, t) =>
-            s +
-            (t.reconciliation
-              ? t.reconciliation.actualTripExpenses
-              : t.estimatedFuelAndTripExpense),
-          0,
-        );
-        const cashShort = trips.reduce(
-          (s, t) => s + (t.reconciliation?.cashDifference ?? 0),
-          0,
-        );
+        const finalized = (state.settlements||[]).filter(r=>r.status==='finalized');
+        const trips = state.dispatches.filter(t=>t.driverId===drv.id &&
+          t.date>=activeFilter.startDate && t.date<=activeFilter.endDate &&
+          (!t.trip_number || finalized.some(r=>r.id===t.settlement)));
+        const sold = (t:typeof trips[number])=>t.outcome?.sold??t.reconciliation?.bagsSold??0;
+        const days=(state.daily||[]).filter(d=>d.driver===drv.id&&d.date>=activeFilter.startDate&&d.date<=activeFilter.endDate&&finalized.some(r=>r.distribution===d.id));
+        const recorded=(d:typeof days[number])=>state.dispatches.filter(t=>t.truckId===d.truck&&t.date===d.date&&t.trip_number);
+        const more=days.flatMap(d=>d.lines);
+        const count=days.some(d=>d.trip_count===null || recorded(d).some(t=>t.driverId!==drv.id))?"—":
+          trips.length+days.reduce((n,d)=>n+(d.trip_count??0)-recorded(d).length,0);
+        const bagsLoaded = days.reduce((n,d)=>n+d.loaded-recorded(d).reduce((s,t)=>s+t.bagsLoaded,0),0)+trips.reduce((n,t)=>n+t.bagsLoaded,0);
+        const bagsSold = more.reduce((n,l)=>n+l.sold-l.recorded,0)+trips.reduce((n,t)=>n+sold(t),0);
+        const grossRev = more.reduce((n,l)=>n+(l.sold-l.recorded)*Number(l.price),0)+trips.reduce((n,t)=>n+sold(t)*t.sellingPricePerBag,0);
+        // Shared truck-day costs cannot be attributed to one driver.
+        const sole = finalized.filter(r=>(!r.distribution||days.some(d=>d.id===r.distribution))&&r.trips.every(id=>trips.some(t=>Number(t.id)===id)));
+        const fuelCost = trips.reduce((n,t)=>n+(t.reconciliation?.actualTripExpenses||0),0)
+          +sole.reduce((n,r)=>n+Number(r.deductions),0);
+        const cashShort = trips.reduce((n,t)=>n-(t.reconciliation?.cashDifference||0),0)
+          +sole.reduce((n,r)=>n+Number(r.variance),0);
         return {
           driver: drv.name,
-          trips: trips.length,
+          trips: count,
           bagsLoaded,
           bagsSold,
           grossRev,
@@ -96,7 +90,7 @@ export const ReportsPage: React.FC = () => {
           cashShort,
         };
       });
-  }, [state.drivers, state.dispatches, driverFilter]);
+  }, [state.drivers, state.dispatches, state.settlements, state.daily, driverFilter, activeFilter]);
 
   // Customer debt rows
   const debtRows = useMemo(() => {
@@ -121,7 +115,7 @@ export const ReportsPage: React.FC = () => {
       }
       const routeCred = routeCredits.reduce(
         (sum, d) => sum + (d.reconciliation?.creditSalesAmount ?? 0),
-        0,
+        (state.settlements||[]).filter(r=>r.customer===c.id && r.status==='finalized').reduce((n,r)=>n+Number(r.credit),0),
       );
       const debtPaid = payments.reduce((sum, p) => sum + p.amount, 0);
       const balance = Math.max(
@@ -147,6 +141,7 @@ export const ReportsPage: React.FC = () => {
     state.directSales,
     state.dispatches,
     state.customerPayments,
+    state.settlements,
   ]);
 
   // Expense category chart
@@ -177,7 +172,7 @@ export const ReportsPage: React.FC = () => {
           ["Cost of Goods Sold (COGS)", -summary.cogs],
           ["Gross Profit", summary.grossProfit],
           ["Operating Expenses (Approved/Paid)", -summary.operatingExpenses],
-          ["Fleet Route Fuel & Trip Expenses", -summary.tripFuelExpenses],
+          ["Distribution deductions", -summary.tripFuelExpenses],
           ["Estimated Net Profit", summary.estimatedNetProfit],
         ],
       );
@@ -196,7 +191,7 @@ export const ReportsPage: React.FC = () => {
             "Operating Expense Vouchers Disbursed",
             -summary.cashOutOperatingPaid,
           ],
-          ["Route Fuel & Allowances Paid", -summary.tripFuelExpenses],
+          ["Legacy trip expenses paid", -summary.legacyCashExpenses],
           ["Net Petty Cash Disbursed", -summary.cashOutPettyNet],
           ["Net Cash Flow", summary.netCashFlow],
         ],
@@ -210,7 +205,7 @@ export const ReportsPage: React.FC = () => {
           "Bags Loaded",
           "Bags Sold",
           "Gross Revenue",
-          "Trip Fuel",
+          "Deductions",
           "Net Contribution",
           "Cash Variance",
         ],
@@ -250,6 +245,7 @@ export const ReportsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <DistributionSummary filter={activeFilter} />
       {/* Report Navigation Selector */}
       <div className="glass-panel rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -426,7 +422,7 @@ export const ReportsPage: React.FC = () => {
                 </span>
               </div>
               <div className="py-2.5 flex justify-between text-slate-600">
-                <span>Less: Fleet Route Fuel &amp; Trip Allowances</span>
+                <span>Less: Distribution deductions</span>
                 <span className="font-mono">
                   -{formatNaira(summary.tripFuelExpenses)}
                 </span>
@@ -509,9 +505,9 @@ export const ReportsPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Truck Route Fuel &amp; Allowances</span>
+                  <span>Legacy trip expenses paid</span>
                   <span className="font-mono font-semibold">
-                    {formatNaira(summary.tripFuelExpenses)}
+                    {formatNaira(summary.legacyCashExpenses)}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -654,7 +650,7 @@ export const ReportsPage: React.FC = () => {
         {selectedReport === "drivers" && (
           <div className="space-y-4 text-xs">
             <div className="flex items-center gap-3 no-print">
-              <span className="font-medium text-slate-600">Filter Driver:</span>
+              <span className="font-medium text-slate-600">Shared truck-day deductions and variances are shown only in daily distribution. Filter driver:</span>
               <select
                 value={driverFilter}
                 onChange={(e) => setDriverFilter(e.target.value)}
@@ -678,7 +674,7 @@ export const ReportsPage: React.FC = () => {
                     <th className="py-2.5 px-3 text-right">Loaded</th>
                     <th className="py-2.5 px-3 text-right">Sold</th>
                     <th className="py-2.5 px-3 text-right">Route Revenue</th>
-                    <th className="py-2.5 px-3 text-right">Route Diesel</th>
+                    <th className="py-2.5 px-3 text-right">Deductions</th>
                     <th className="py-2.5 px-3 text-right">Net Route Margin</th>
                     <th className="py-2.5 pl-3 text-right">Cash Variance</th>
                   </tr>
@@ -709,7 +705,7 @@ export const ReportsPage: React.FC = () => {
                       </td>
                       <td
                         className={`py-3 pl-3 text-right font-mono font-bold ${
-                          r.cashShort > 0 ? "text-red-700" : "text-teal-700"
+                          r.cashShort < 0 ? "text-red-700" : "text-teal-700"
                         }`}
                       >
                         {formatNaira(r.cashShort)}

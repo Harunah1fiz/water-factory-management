@@ -292,7 +292,28 @@ export interface TripReconciliation {
   notes: string;
 }
 
+export interface Route { id:number; name:string; price:string; active:boolean }
+export interface Policy { sales_rate:string; loading_rate:string; sales_basis:string; loading_basis:string }
+export interface DayRecord {
+ id:number; truck:string; driver:string; date:string; code:string; driver_name:string; capacity:number;
+ opening:number; loaded:number; sold:number; returned:number; damaged:number; missing:number; carry:number;
+ gross:string; trip_count:number|null; notes:string;
+ lines:{route:number;destination:string;price:string;override_reason?:string;sold:number;recorded:number}[];
+}
+export interface Statement {
+ distribution?:number; trip_count?:number|null;
+  id:number; version:number; truck:string; code:string; date:string; drivers:string[]; trips:number[];
+  status:string; loaded:number; sold:number; returned:number; damaged:number; missing:number; carry:number;
+  fuel_receipt?:string; customer:string; gross:string; fuel:string; feeding:string; sales:string; loading:string; other:string;
+  deductions:string; expected:string; cash_due:string; actual:string; transfer:string; credit:string;
+  variance:string; notes:string; policy:Policy; extras:{description:string;amount:string;receipt?:string}[];
+  adjustment_reason:string; sales_adjusted?:string; loading_adjusted?:string;
+  events?:{actor:string;created:string;action:string;reason:string;snapshot:Statement}[];
+}
 export interface DispatchTrip {
+  route_id?:number; registration_at_load?:string; trip_number?:number; carry_in?:number; settlement?:number;
+  outcome?:{sold:number;returned:number;damaged:number;missing:number;carry:number;notes:string};
+
   id: string;
   dispatchNumber: string; // DSP-2026-089
   dateTime: string;       // ISO or YYYY-MM-DDTHH:mm
@@ -322,6 +343,7 @@ export interface Customer {
 }
 
 export interface DirectSale {
+  route?:number;
   id: string;
   reference: string; // SAL-2026-304
   date: string;
@@ -381,6 +403,14 @@ export interface ActivityLogItem {
 }
 
 export interface FactoryState {
+  distributionReport?: {
+    groups:{date:string;kind:string;label:string;trips:number|null;sold:number;gross:string}[];
+    pending:{date:string;truck:string}[];
+  };
+  daily?:DayRecord[];
+  routes?: Route[];
+  settlements?: Statement[];
+
   settings: FactorySettings;
   activeUserId: string;
   staff: StaffMember[];

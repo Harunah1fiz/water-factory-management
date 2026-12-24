@@ -14,13 +14,9 @@ class RoleAccessPermission(BasePermission):
         "/customers/": {"owner", "manager", "accountant", "dispatch"},
         "/direct-sales/": {"owner", "manager", "accountant", "dispatch"},
         "/customer-payments/": {"owner", "manager", "accountant"},
-        "/trucks/": {"owner", "manager", "dispatch"},
-        "/dispatches/": {"owner", "manager", "dispatch"},
         "/settings/": {"owner", "manager"},
         "/notifications/": {"owner", "manager", "accountant", "supervisor", "dispatch"},
         "/petty-cash/": {"owner", "accountant"},
-        "/drivers/": {"owner", "manager", "dispatch", "accountant"},
-        "/driver-commissions/": {"owner", "manager", "dispatch", "accountant"},
     }
 
     def has_permission(self, request, view):
@@ -28,11 +24,41 @@ class RoleAccessPermission(BasePermission):
             role = request.user.staff_profile.role
         except Exception:
             return False
+        area = request.path_info.split("/")[2:3]
+        if area and area[0] in {
+            "drivers",
+            "driver-commissions",
+            "trucks",
+            "routes",
+            "dispatches",
+            "settlements",
+            "daily-distributions",
+            "commission-policy",
+        }:
+            if role in {"owner", "manager"}:
+                return True
+            if role not in {"dispatch", "accountant"}:
+                return False
+            if request.method == "GET":
+                return area[0] != "commission-policy"
+            return area[0] == "settlements" or (
+                area[0] in {"dispatches","daily-distributions"}
+                and role == "dispatch"
+                and request.method == "POST"
+            )
         for prefix, roles in self.ROLE_ACCESS.items():
             if request.path_info.startswith("/api" + prefix):
                 if prefix == "/settings/" and request.method == "GET":
-                    return role in {"owner", "manager", "accountant", "supervisor", "dispatch"}
+                    return role in {
+                        "owner",
+                        "manager",
+                        "accountant",
+                        "supervisor",
+                        "dispatch",
+                    }
                 if prefix == "/packing-sessions/" and request.method == "PATCH":
                     return role in {"owner", "manager", "accountant"}
                 return role in roles
-        return role in {"owner", "manager", "accountant", "supervisor", "dispatch"}
+        if request.path_info == "/api/reports/distribution/":
+            return role in {"owner", "manager", "accountant"}
+        return request.path_info == "/api/"

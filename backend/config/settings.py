@@ -92,6 +92,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
+        'OPTIONS': {'transaction_mode': 'IMMEDIATE', 'timeout': 15},
         'NAME': os.environ.get('DJANGO_DATABASE_NAME', str(BASE_DIR / 'db.sqlite3')),
     }
 }

@@ -267,7 +267,51 @@ class FactoryTruck(models.Model):
     maintenance_notes = models.TextField(blank=True)
 
 
+class DistributionRoute(models.Model):
+    name = models.CharField(max_length=150, unique=True)
+    price = models.DecimalField(max_digits=12, decimal_places=2)
+    active = models.BooleanField(default=True)
+
+
+class CommissionPolicy(models.Model):
+    BASIS = [('sold', 'Bags sold'), ('loaded', 'New bags loaded')]
+    sales_rate = models.DecimalField(max_digits=10, decimal_places=2, default=3)
+    loading_rate = models.DecimalField(max_digits=10, decimal_places=2, default=3)
+    sales_basis = models.CharField(max_length=6, choices=BASIS, default='sold')
+    loading_basis = models.CharField(max_length=6, choices=BASIS, default='sold')
+
+
+class DailySettlement(models.Model):
+    truck = models.ForeignKey(FactoryTruck, on_delete=models.PROTECT)
+    date = models.DateField()
+    status = models.CharField(max_length=12, default='draft')
+    version = models.PositiveIntegerField(default=1)
+    # Frozen inputs and calculated decimal strings, including itemized expenses.
+    statement = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['truck', 'date'],
+            condition=~models.Q(status='voided'), name='one_active_truck_day')]
+
+
+class SettlementEvent(models.Model):
+    settlement = models.ForeignKey(DailySettlement, on_delete=models.PROTECT, related_name='events')
+    actor = models.CharField(max_length=150)
+    created = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=20)
+    reason = models.TextField(blank=True)
+    snapshot = models.JSONField()
+
+
 class DispatchRecord(models.Model):
+    trip_number = models.PositiveIntegerField(null=True)
+    route = models.ForeignKey(DistributionRoute, null=True, on_delete=models.PROTECT)
+    capacity_at_load = models.PositiveIntegerField(null=True)
+    code_at_load = models.CharField(max_length=50, blank=True)
+    registration_at_load = models.CharField(max_length=50, blank=True)
+    carry_in = models.PositiveIntegerField(default=0)
+    outcome = models.JSONField(null=True)
+    settlement = models.ForeignKey(DailySettlement, null=True, on_delete=models.PROTECT, related_name='trips')
     STATUS = [("dispatched", "Dispatched"), ("reconciled", "Reconciled"), ("discrepancy", "Discrepancy")]
     dispatch_number = models.CharField(max_length=100, unique=True)
     date_time = models.CharField(max_length=40)
@@ -286,6 +330,8 @@ class DispatchRecord(models.Model):
 
     class Meta:
         ordering = ["-date", "-id"]
+        constraints = [models.UniqueConstraint(fields=['truck', 'date', 'trip_number'],
+            name='unique_truck_daily_trip')]
 
 
 class CustomerAccount(models.Model):
@@ -299,6 +345,8 @@ class CustomerAccount(models.Model):
 
 
 class DirectSaleRecord(models.Model):
+    route = models.ForeignKey(DistributionRoute, null=True, blank=True, on_delete=models.PROTECT)
+    route_name = models.CharField(max_length=150, blank=True)
     reference = models.CharField(max_length=100, unique=True)
     date = models.DateField()
     customer = models.ForeignKey(CustomerAccount, on_delete=models.PROTECT, related_name="sales")
@@ -363,3 +411,42 @@ class PettyCashAdvanceRecord(models.Model):
     notes = models.TextField(blank=True)
     class Meta:
         ordering = ["-date", "-id"]
+
+
+class DailyDistribution(models.Model):
+    # Superseded versions are retained, including price and driver snapshots.
+    truck = models.ForeignKey(FactoryTruck, on_delete=models.PROTECT, related_name="daily_records")
+    date = models.DateField()
+    request_id = models.UUIDField(unique=True)
+    previous = models.OneToOneField("self", null=True, on_delete=models.PROTECT)
+    current = models.BooleanField(default=True)
+    driver = models.ForeignKey(FleetDriver, on_delete=models.PROTECT)
+    driver_name = models.CharField(max_length=150)
+    code = models.CharField(max_length=50)
+    capacity = models.PositiveIntegerField()
+    opening = models.PositiveIntegerField()
+    loaded = models.PositiveIntegerField()
+    returned = models.PositiveIntegerField()
+    damaged = models.PositiveIntegerField()
+    missing = models.PositiveIntegerField()
+    carry = models.PositiveIntegerField()
+    trip_count = models.PositiveIntegerField(null=True)
+    notes = models.TextField(blank=True)
+    reason = models.TextField(blank=True)
+    actor = models.CharField(max_length=150)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["truck","date"],condition=models.Q(current=True),
+            name="one_current_daily_distribution")]
+
+
+class DailyDistributionLine(models.Model):
+    distribution = models.ForeignKey(DailyDistribution, on_delete=models.PROTECT, related_name="lines")
+    route = models.ForeignKey(DistributionRoute, on_delete=models.PROTECT)
+    destination = models.CharField(max_length=150)
+    price = models.DecimalField(max_digits=12, decimal_places=2)
+    price_override_reason = models.TextField(blank=True)
+    sold = models.PositiveIntegerField()
+    # The part of this cumulative line already accounted for by physical trips.
+    recorded = models.PositiveIntegerField(default=0)

@@ -99,7 +99,7 @@ export const SalesCustomersPage: React.FC = () => {
 
       const routeCreditSum = routeCredits.reduce(
         (sum, d) => sum + (d.reconciliation?.creditSalesAmount ?? 0),
-        0
+        (state.settlements||[]).filter(r=>r.customer===c.id && r.status==='finalized').reduce((n,r)=>n+Number(r.credit),0)
       );
       totalPurchases += routeCreditSum;
 
@@ -126,6 +126,7 @@ export const SalesCustomersPage: React.FC = () => {
     state.directSales,
     state.dispatches,
     state.customerPayments,
+    state.settlements,
   ]);
 
   const totalReceivables = customerAccounts.reduce(

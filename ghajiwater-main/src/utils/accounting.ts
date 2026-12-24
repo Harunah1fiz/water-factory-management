@@ -22,6 +22,7 @@ export interface FinancialSummary {
   grossProfit: number;
   grossMarginPct: number;
   operatingExpenses: number;
+  legacyCashExpenses: number;
   tripFuelExpenses: number;
   totalOperatingExpenses: number;
   estimatedNetProfit: number;
@@ -119,9 +120,15 @@ export function computeFinancialSummary(
       cashInTrucks +=
         trip.reconciliation.cashCollected + trip.reconciliation.bankTransfersReceived;
       tripFuelExpenses += trip.reconciliation.actualTripExpenses;
-    } else {
-      tripFuelExpenses += trip.estimatedFuelAndTripExpense;
     }
+  }
+  const legacyCashExpenses = tripFuelExpenses;
+  for (const row of state.settlements || []) {
+    if (row.status !== 'finalized' || !isWithinDateFilter(row.date, filter)) continue;
+    grossTruckSales += Number(row.gross);
+    truckBagsSold += row.sold;
+    cashInTrucks += Number(row.actual) + Number(row.transfer);
+    tripFuelExpenses += Number(row.deductions);
   }
 
   const grossSales = grossDirectSales + grossTruckSales;
@@ -187,7 +194,7 @@ export function computeFinancialSummary(
     cashOutRawPurchases +
     cashOutPackingWagesPaid +
     cashOutOperatingPaid +
-    tripFuelExpenses +
+    legacyCashExpenses +
     cashOutPettyNet;
 
   const netCashFlow = totalCashIn - totalCashOut;
@@ -209,6 +216,7 @@ export function computeFinancialSummary(
     grossProfit,
     grossMarginPct,
     operatingExpenses,
+    legacyCashExpenses,
     tripFuelExpenses,
     totalOperatingExpenses,
     estimatedNetProfit,

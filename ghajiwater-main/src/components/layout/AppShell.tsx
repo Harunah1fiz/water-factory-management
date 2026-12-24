@@ -282,11 +282,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
 
   const dateLabel =
     dateFilter.preset === "today"
-      ? "Today (27 Oct)"
+      ? "Today"
       : dateFilter.preset === "week"
         ? "This Week"
         : dateFilter.preset === "month"
-          ? "This Month (Oct)"
+          ? "This Month"
           : dateFilter.preset === "all"
             ? "All Dates"
             : `${dateFilter.startDate} – ${dateFilter.endDate}`;
@@ -616,7 +616,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
                   <div className="px-3.5 py-1.5 text-[11px] font-semibold text-slate-400">
                     Factory Workflows
                   </div>
-                  {QUICK_ACTIONS.filter((qa) => canAccessPage(({ purchase: "raw-materials", production: "production", packing: "packing-wages", expense: "expenses", dispatch: "trucks-dispatch", sale: "sales-customers" } as const)[qa.id])).map((qa) => (
+                  {QUICK_ACTIONS.filter((qa) => !(qa.id==="dispatch" && activeUser.role==="accountant") && canAccessPage(({ purchase: "raw-materials", production: "production", packing: "packing-wages", expense: "expenses", dispatch: "trucks-dispatch", sale: "sales-customers" } as const)[qa.id])).map((qa) => (
                     <button
                       key={qa.id}
                       type="button"
@@ -812,7 +812,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
         
 
         {/* Page Main Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1440px] w-full mx-auto">
+        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-7 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>

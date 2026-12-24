@@ -3,6 +3,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { createInitialSeedState } from "../data/seedData";
@@ -12,7 +13,6 @@ import {
   CustomerPayment,
   DispatchTrip,
   DirectSale,
-  Driver,
   ExpenseCategory,
   FactorySettings,
   FactoryState,
@@ -27,9 +27,9 @@ import {
   DriverCommission,
 } from "../types";
 import { CURRENT_LAGOS_DATE, getPresetDateRange } from "../utils/formatters";
-import { createDriverCommission, createRawMovement, createRawPurchase, getDriverCommissions, getFleetDrivers, getRawMaterials, saveFleetDriver, createProductionBatch as createProductionBatchApi, getProductionBatches, createPackingSession as createPackingSessionApi, getPackingSessions, getFinishedStockLedger, createFinishedStockMovement as createFinishedStockMovementApi, updatePackingSessionPayment, getExpenses, createExpense as createExpenseApi, markExpensePaidApi, getTrucks, saveTruckApi, getDispatches, createDispatch, reconcileDispatchApi, getCustomers, saveCustomerApi, getDirectSales, createDirectSale, getCustomerPayments, createCustomerPayment, getFactorySettings, saveFactorySettings, getFactoryNotifications, saveFactoryNotification, markFactoryNotificationRead, getPettyCashAdvances, createPettyCashAdvance, reconcilePettyCashAdvanceApi } from "../services/api";
+import { createRawMovement, createRawPurchase, getDriverCommissions, getFleetDrivers, getRawMaterials, createProductionBatch as createProductionBatchApi, getProductionBatches, createPackingSession as createPackingSessionApi, getPackingSessions, getFinishedStockLedger, createFinishedStockMovement as createFinishedStockMovementApi, updatePackingSessionPayment, getExpenses, createExpense as createExpenseApi, markExpensePaidApi, getTrucks, saveTruckApi, getDispatches, reconcileDispatchApi, getCustomers, saveCustomerApi, getDirectSales, createDirectSale, getCustomerPayments, createCustomerPayment, getFactorySettings, saveFactorySettings, getFactoryNotifications, saveFactoryNotification, markFactoryNotificationRead, getPettyCashAdvances, createPettyCashAdvance, reconcilePettyCashAdvanceApi } from "../services/api";
 
-const STORAGE_KEY = "Anasam_factory_manager_v1";
+import { fleetApi } from "../services/api";
 
 export interface ToastMessage {
   id: string;
@@ -118,19 +118,8 @@ interface ExpenseInput {
   notes: string;
 }
 
-interface DispatchInput {
-  dateTime: string;
-  driverId: string;
-  truckId: string;
-  bagsLoaded: number;
-  capacityOverrideReason?: string;
-  destination: string;
-  customerSummary: string;
-  sellingPricePerBag: number;
-  estimatedFuelAndTripExpense: number;
-}
-
 interface DirectSaleInput {
+  route?: number;
   date: string;
   customerId: string;
   quantityBags: number;
@@ -143,6 +132,7 @@ interface DirectSaleInput {
 }
 
 interface FactoryContextValue {
+  reloadFleet: () => Promise<void>;
   state: FactoryState;
   rawMaterialsLoading: boolean;
   driverCommissions: DriverCommission[];
@@ -201,8 +191,6 @@ interface FactoryContextValue {
     notes: string,
   ) => Promise<void>;
   saveTruck: (truck: Omit<Truck, "id"> & { id?: string }) => Promise<void>;
-  saveDriver: (driver: Omit<Driver, "id"> & { id?: string }) => Promise<void>;
-  dispatchTruck: (input: DispatchInput) => Promise<boolean>;
   reconcileDispatchTrip: (
     dispatchId: string,
     rec: Omit<
@@ -241,6 +229,8 @@ const FactoryContext = createContext<FactoryContextValue | null>(null);
 export const FactoryProvider: React.FC<{ children: React.ReactNode; authenticatedUser: AuthenticatedUser; }> = ({
   children, authenticatedUser
 }) => {
+  const role = authenticatedUser.role;
+  const STORAGE_KEY = "Anasam_factory_manager_v1:" + authenticatedUser.id + ":" + role;
   const [state, setState] = useState<FactoryState>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -253,10 +243,13 @@ export const FactoryProvider: React.FC<{ children: React.ReactNode; authenticate
     } catch {
       // ignore corrupted local storage
     }
-    return createInitialSeedState();
+    return {...createInitialSeedState(),trucks:[],drivers:[],dispatches:[],customers:[],directSales:[],
+      customerPayments:[],expenses:[],pettyCash:[],batches:[],packingSessions:[],purchases:[],rolls:[],
+      rawMovements:[],finishedMovements:[],finishedOpeningStock:0};
   });
   const [rawMaterialsLoading, setRawMaterialsLoading] = useState(true);
   const [driverCommissions, setDriverCommissions] = useState<DriverCommission[]>([]);
+  const fleetRequestId = useRef(0);
 
   const [currentPage, setCurrentPage] = useState<PageId>("dashboard");
   const [focusedRecordId, setFocusedRecordId] = useState<string | null>(null);
@@ -289,6 +282,7 @@ export const FactoryProvider: React.FC<{ children: React.ReactNode; authenticate
 
   useEffect(() => {
     let active = true;
+    if (role === "dispatch") { setRawMaterialsLoading(false); return; }
     getRawMaterials().then((snapshot) => {
       if (!active) return;
       setState((prev) => ({ ...prev, purchases: snapshot.purchases, rolls: snapshot.rolls, rawMovements: snapshot.movements }));
@@ -302,51 +296,45 @@ export const FactoryProvider: React.FC<{ children: React.ReactNode; authenticate
 
   useEffect(() => {
     let active = true;
+    if (["dispatch","supervisor"].includes(role)) return;
     getExpenses().then((expenses) => { if (active) setState((prev) => ({ ...prev, expenses })); })
       .catch((error: unknown) => { if (active) pushToast({ type: "error", title: "Expenses could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." }); });
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([getProductionBatches(), getPackingSessions(), getFinishedStockLedger()])
-      .then(([batches, packingSessions, stock]) => {
-        if (!active) return;
-        setState((prev) => ({ ...prev, batches, packingSessions, finishedOpeningStock: stock.openingStock, finishedMovements: stock.movements }));
-      })
-      .catch((error: unknown) => {
-        if (active) pushToast({ type: "error", title: "Production and finished stock could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
-      });
-    return () => { active = false; };
-  }, []);
+  const reloadFleet = async () => {
+    if (role === "supervisor") return;
+    const requestId = ++fleetRequestId.current;
+    const [trucks, drivers, dispatches, routes, settlements, ledger, distributionReport, daily] = await Promise.all([
+      getTrucks(), getFleetDrivers(), getDispatches(),
+      fleetApi<FactoryState["routes"]>("routes/"), fleetApi<FactoryState["settlements"]>("settlements/"),
+      role !== "accountant" ? getFinishedStockLedger() : undefined,
+      role !== "dispatch" ? fleetApi<FactoryState["distributionReport"]>("reports/distribution/") : undefined,
+      fleetApi<FactoryState["daily"]>("daily-distributions/"),
+    ]);
+    if (requestId === fleetRequestId.current) {
+      setState(prev => ({...prev, trucks, drivers, dispatches, routes, settlements, distributionReport, daily,
+        ...(ledger && {finishedOpeningStock:ledger.openingStock, finishedMovements:ledger.movements})}));
+    }
+  };
 
   useEffect(() => {
-    let active = true;
-    Promise.all([getFleetDrivers(), getDriverCommissions()]).then(([drivers, commissions]) => {
-      if (!active) return;
-      setState((prev) => {
-        const byId = new Map(prev.drivers.map((driver) => [driver.id, driver]));
-        drivers.forEach((driver) => byId.set(driver.id, { ...byId.get(driver.id), ...driver }));
-        return { ...prev, drivers: Array.from(byId.values()) };
-      });
-      setDriverCommissions(commissions);
-    }).catch((error: unknown) => {
-      if (active) pushToast({ type: "error", title: "Driver commission records could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
-    });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([getTrucks(), getDispatches(), getCustomers(), getDirectSales(), getCustomerPayments(), getPettyCashAdvances()])
-      .then(([trucks, dispatches, customers, directSales, customerPayments, pettyCash]) => {
-        if (!active) return;
-        setState((prev) => ({ ...prev, trucks, dispatches, customers, directSales, customerPayments, pettyCash }));
-      })
-      .catch((error: unknown) => {
-        if (active) pushToast({ type: "error", title: "Sales and dispatch data could not be loaded", description: error instanceof Error ? error.message : "Check the Django API and try again." });
-      });
-    return () => { active = false; };
+    const report = (error: Error) => pushToast({type:"error", title:"Data could not be loaded",description:error.message});
+    const load = <K extends keyof FactoryState,>(key: K, promise: Promise<FactoryState[K]>) =>
+      promise.then(value => setState(prev => ({...prev,[key]:value}))).catch(report);
+    reloadFleet().catch(report);
+    if (role !== "dispatch") load("packingSessions",getPackingSessions());
+    if (role !== "dispatch" && role !== "accountant") load("batches",getProductionBatches());
+    if (role === "supervisor") {
+      getFinishedStockLedger().then(stock => setState(prev => ({...prev,
+        finishedOpeningStock:stock.openingStock, finishedMovements:stock.movements}))).catch(report);
+      return;
+    }
+    getDriverCommissions().then(setDriverCommissions).catch(report);
+    load("customers",getCustomers());
+    load("directSales",getDirectSales());
+    if (role !== "dispatch") load("customerPayments",getCustomerPayments());
+    if (role === "owner" || role === "accountant") load("pettyCash",getPettyCashAdvances());
   }, []);
 
   useEffect(() => {
@@ -363,7 +351,7 @@ export const FactoryProvider: React.FC<{ children: React.ReactNode; authenticate
     const rolePages: Record<StaffMember["role"], PageId[]> = {
       owner: ["dashboard", "raw-materials", "production", "packing-wages", "finished-stock", "trucks-dispatch", "sales-customers", "expenses", "petty-cash", "reports", "users-staff", "notifications", "settings"],
       manager: ["dashboard", "raw-materials", "production", "packing-wages", "finished-stock", "trucks-dispatch", "sales-customers", "expenses", "petty-cash", "reports", "notifications", "settings"],
-      accountant: ["dashboard", "sales-customers", "expenses", "petty-cash", "reports", "notifications"],
+      accountant: ["dashboard", "trucks-dispatch", "sales-customers", "expenses", "petty-cash", "reports", "notifications"],
       supervisor: ["dashboard", "raw-materials", "production", "packing-wages", "finished-stock", "notifications"],
       dispatch: ["dashboard", "finished-stock", "trucks-dispatch", "sales-customers", "notifications"],
     };
@@ -884,108 +872,6 @@ const activeUser = useMemo<StaffMember>(() => {
     });
   };
 
-  const saveDriver = async (driverInput: Omit<Driver, "id"> & { id?: string }) => {
-    const driver = await saveFleetDriver({ ...driverInput, id: driverInput.id ?? `drv-${Date.now()}`, commissionRatePerBag: driverInput.commissionRatePerBag ?? 4 });
-    setState((prev) => {
-      if (prev.drivers.some((item) => item.id === driver.id)) {
-        return {
-          ...prev,
-          drivers: prev.drivers.map((d) =>
-            d.id === driver.id
-              ? driver
-              : d,
-          ),
-        };
-      }
-      return {
-        ...prev,
-        drivers: [
-          ...prev.drivers,
-          driver,
-        ],
-      };
-    });
-    pushToast({
-      type: "success",
-      title: `Saved driver ${driverInput.name}`,
-    });
-  };
-
-  const dispatchTruck = async (input: DispatchInput): Promise<boolean> => {
-    const truck = state.trucks.find((t) => t.id === input.truckId);
-    const driver = state.drivers.find((d) => d.id === input.driverId);
-    if (!truck || !driver) return false;
-
-    if (input.bagsLoaded > currentFinishedStock) {
-      pushToast({
-        type: "error",
-        title: "Exceeds available finished stock",
-        description:
-          "Reduce the bags loaded to match available finished stock.",
-      });
-      return false;
-    }
-
-    if (
-      input.bagsLoaded > truck.capacityBags &&
-      !input.capacityOverrideReason?.trim()
-    ) {
-      pushToast({
-        type: "error",
-        title: "Exceeds truck carrying capacity",
-        description: `${truck.truckCode} capacity is ${truck.capacityBags.toLocaleString()} bags. Enter mandatory override explanation to proceed.`,
-      });
-      return false;
-    }
-
-    const dispatchNumber = `DSP-2026-0${90 + state.dispatches.length}`;
-    const datePart = input.dateTime.slice(0, 10) || CURRENT_LAGOS_DATE;
-    let savedDispatch: DispatchTrip;
-    let finishedLedger;
-    try {
-      savedDispatch = await createDispatch({
-        dispatchNumber, dateTime: input.dateTime, date: datePart, driverId: driver.id,
-        driverName: driver.name, truckId: truck.id, bagsLoaded: input.bagsLoaded,
-        capacityOverrideReason: input.capacityOverrideReason, destination: input.destination,
-        customerSummary: input.customerSummary, sellingPricePerBag: input.sellingPricePerBag,
-        estimatedFuelAndTripExpense: input.estimatedFuelAndTripExpense, recordedBy: activeUser.name,
-      });
-      finishedLedger = await getFinishedStockLedger();
-    } catch (error) {
-      pushToast({ type: "error", title: "Truck dispatch could not be saved", description: error instanceof Error ? error.message : "Please retry." });
-      return false;
-    }
-
-    setState((prev) => ({
-      ...prev,
-      trucks: prev.trucks.map((t) =>
-        t.id === truck.id ? { ...t, status: "on_trip" } : t,
-      ),
-      dispatches: [savedDispatch, ...prev.dispatches.filter((item) => item.id !== savedDispatch.id)],
-      finishedMovements: finishedLedger.movements,
-      activities: [
-        {
-          id: `act-${Date.now()}`,
-          timestamp: `${datePart} 08:30`,
-          category: "dispatch",
-          title: `Truck ${truck.truckCode} dispatched (${dispatchNumber})`,
-          description: `${driver.name} loaded ${input.bagsLoaded.toLocaleString()} bags for ${input.destination}.`,
-          actor: activeUser.name,
-          amountOrQty: `${input.bagsLoaded.toLocaleString()} bags`,
-          targetPage: "trucks-dispatch",
-        },
-        ...prev.activities,
-      ],
-    }));
-
-    pushToast({
-      type: "success",
-      title: `${dispatchNumber} dispatched`,
-      description: `${input.bagsLoaded.toLocaleString()} bags deducted from Finished Stock.`,
-    });
-    return true;
-  };
-
   const reconcileDispatchTrip = async (
     dispatchId: string,
     rec: Omit<
@@ -1074,7 +960,7 @@ const activeUser = useMemo<StaffMember>(() => {
     const customer = state.customers.find((c) => c.id === input.customerId);
     if (!customer) return false;
 
-    if (!input.isReturnOrRefund && input.quantityBags > currentFinishedStock) {
+    if (role !== "accountant" && !input.isReturnOrRefund && input.quantityBags > currentFinishedStock) {
       pushToast({
         type: "error",
         title: "Insufficient finished bags in store",
@@ -1089,8 +975,8 @@ const activeUser = useMemo<StaffMember>(() => {
     let savedSale: DirectSale;
     let finishedLedger;
     try {
-      savedSale = await createDirectSale({ id: "", reference, date: input.date, customerId: customer.id, customerName: customer.name, quantityBags: input.quantityBags, pricePerBag: input.pricePerBag, discount: input.discount, isReturnOrRefund: input.isReturnOrRefund, totalValue, paymentMethod: input.paymentMethod, amountPaid: input.amountPaid, outstandingBalance: 0, responsibleStaff: activeUser.name, notes: input.notes });
-      finishedLedger = await getFinishedStockLedger();
+      savedSale = await createDirectSale({ route: input.route, id: "", reference, date: input.date, customerId: customer.id, customerName: customer.name, quantityBags: input.quantityBags, pricePerBag: input.pricePerBag, discount: input.discount, isReturnOrRefund: input.isReturnOrRefund, totalValue, paymentMethod: input.paymentMethod, amountPaid: input.amountPaid, outstandingBalance: 0, responsibleStaff: activeUser.name, notes: input.notes });
+      finishedLedger = role === "accountant" ? { movements: [] } : await getFinishedStockLedger();
     } catch (error) {
       pushToast({ type: "error", title: "Sale could not be saved", description: error instanceof Error ? error.message : "Please retry." });
       return false;
@@ -1289,7 +1175,7 @@ const activeUser = useMemo<StaffMember>(() => {
         state,
         rawMaterialsLoading,
         driverCommissions,
-        activeUser,
+        activeUser, reloadFleet,
         currentPage,
         canAccessPage,
         focusedRecordId,
@@ -1319,8 +1205,7 @@ const activeUser = useMemo<StaffMember>(() => {
         issuePettyCashAdvance,
         reconcilePettyCashAdvance,
         saveTruck,
-        saveDriver,
-        dispatchTruck,
+
         reconcileDispatchTrip,
         recordDirectSale,
         recordCustomerPayment,

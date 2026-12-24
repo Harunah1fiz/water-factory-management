@@ -429,19 +429,6 @@ def raw_material_movement_list(request):
 
 
 @api_view(["GET", "POST"])
-def fleet_driver_list(request):
-    if request.method == "GET":
-        return Response(FleetDriverSerializer(FleetDriver.objects.all().order_by("name"), many=True).data)
-    external_id = request.data.get("external_id")
-    instance = FleetDriver.objects.filter(external_id=external_id).first() if external_id else None
-    serializer = FleetDriverSerializer(instance, data=request.data)
-    if serializer.is_valid():
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_200_OK if instance else status.HTTP_201_CREATED)
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
-@api_view(["GET", "POST"])
 def driver_commission_list(request):
     if request.method == "GET":
         records = DriverCommission.objects.select_related("driver").all()
@@ -463,6 +450,8 @@ def driver_commission_list(request):
         return Response(DriverCommissionSerializer(records, many=True).data)
 
     dispatch_number = str(request.data.get("dispatch_number", "")).strip()
+    if DispatchRecord.objects.filter(dispatch_number=dispatch_number, trip_number__isnull=False).exists():
+        return Response({"error": "Daily commissions are calculated by settlement."}, status=400)
     existing = DriverCommission.objects.select_related("driver").filter(dispatch_number=dispatch_number).first()
     if existing:
         return Response(DriverCommissionSerializer(existing).data, status=status.HTTP_200_OK)
@@ -642,12 +631,18 @@ def packing_session_list(request):
 def finished_stock_ledger(request):
     account, _ = FinishedStockAccount.objects.get_or_create(pk=1, defaults={"opening_stock": 3200})
     if request.method == "GET":
-        movements = FinishedStockMovement.objects.all()
-        balance = account.opening_stock + sum(m.quantity_change for m in movements)
+        movements = list(FinishedStockMovement.objects.order_by("date","pk"))
+        balance = account.opening_stock
+        for movement in movements:
+            balance += movement.quantity_change
+            movement.balance_after = balance
+        movements.reverse()
         return Response({"opening_stock": account.opening_stock, "current_stock": balance, "movements": FinishedStockMovementSerializer(movements, many=True).data})
     serializer = FinishedStockMovementSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    if serializer.validated_data["movement_type"] in {"truck_dispatch","direct_sale","good_return"}:
+        return Response({"error": "Use the original dispatch or sale workflow."}, status=400)
     change = serializer.validated_data["quantity_change"]
     if change == 0:
         return Response({"quantity_change": "Movement quantity cannot be zero."}, status=status.HTTP_400_BAD_REQUEST)
@@ -665,6 +660,7 @@ def finished_stock_ledger(request):
 
 
 @api_view(["GET", "POST"])
+@transaction.atomic
 def expense_list(request):
     if request.method == "GET":
         return Response(ExpenseRecordSerializer(ExpenseRecord.objects.all(), many=True).data)
@@ -672,6 +668,10 @@ def expense_list(request):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     try:
+        from .distribution import receipts, DailySettlement
+        ref = serializer.validated_data.get("receipt_reference","").strip().casefold()
+        if ref and any(ref in receipts(x) for x in DailySettlement.objects.exclude(status="voided").values_list("statement",flat=True)):
+            return Response({"receipt_reference":"Already deducted on a truck statement."},status=400)
         record = serializer.save()
     except IntegrityError:
         return Response({"reference": "This expense reference already exists."}, status=status.HTTP_400_BAD_REQUEST)
@@ -708,6 +708,7 @@ def customer_list(request):
 
 
 @api_view(["GET", "POST"])
+@transaction.atomic
 def direct_sale_list(request):
     if request.method == "GET":
         sales = DirectSaleRecord.objects.select_related("customer").all()
@@ -716,10 +717,19 @@ def direct_sale_list(request):
     customer_id = payload.pop("customer_external_id", None)
     customer = get_object_or_404(CustomerAccount, external_id=customer_id)
     payload["customer"] = customer.pk
+    if payload.get("route"):
+        from .models import DistributionRoute
+        route = get_object_or_404(DistributionRoute, pk=payload["route"], active=True)
+        payload["price_per_bag"] = str(route.price)
+        payload["route_name"] = route.name
+    else:
+        payload.pop("route_name", None)
     serializer = DirectSaleRecordSerializer(data=payload)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     values = serializer.validated_data
+    if DispatchRecord.objects.filter(dispatch_number=values["reference"]).exists():
+        return Response({"reference":"A truck dispatch cannot also be a direct sale."},status=400)
     qty, price, discount = values["quantity_bags"], values["price_per_bag"], values["discount"]
     if qty <= 0 or price < 0 or discount < 0:
         return Response({"error": "Quantity must be positive and price/discount cannot be negative."}, status=status.HTTP_400_BAD_REQUEST)
@@ -761,51 +771,17 @@ def customer_payment_list(request):
     return Response(CustomerPaymentRecordSerializer(payment).data, status=status.HTTP_201_CREATED)
 
 
-@api_view(["GET", "POST"])
-def truck_list(request):
-    if request.method == "GET":
-        return Response(FactoryTruckSerializer(FactoryTruck.objects.all(), many=True).data)
-    serializer = FactoryTruckSerializer(data=request.data)
-    if not serializer.is_valid():
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    try:
-        truck, created = FactoryTruck.objects.update_or_create(external_id=serializer.validated_data["external_id"], defaults=serializer.validated_data)
-    except IntegrityError:
-        return Response({"truck_code": "Truck code or registration number already exists."}, status=status.HTTP_400_BAD_REQUEST)
-    return Response(FactoryTruckSerializer(truck).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
-
-
 @api_view(["GET", "POST", "PATCH"])
+@transaction.atomic
 def dispatch_list(request):
     if request.method == "GET":
         return Response(DispatchRecordSerializer(DispatchRecord.objects.select_related("truck").all(), many=True).data)
     if request.method == "POST":
-        payload = request.data.copy()
-        truck_external_id = payload.pop("truck_external_id", None)
-        truck = get_object_or_404(FactoryTruck, external_id=truck_external_id)
-        payload["truck"] = truck.pk
-        serializer = DispatchRecordSerializer(data=payload)
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        values = serializer.validated_data
-        if values["bags_loaded"] <= 0 or values["selling_price_per_bag"] < 0 or truck.status != "available":
-            return Response({"error": "Dispatch quantity and price must be valid and the truck must be available."}, status=status.HTTP_400_BAD_REQUEST)
-        if values["bags_loaded"] > truck.capacity_bags and not values.get("capacity_override_reason", "").strip():
-            return Response({"error": "Truck capacity override explanation is required."}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            with transaction.atomic():
-                account, _ = FinishedStockAccount.objects.select_for_update().get_or_create(pk=1, defaults={"opening_stock": 3200})
-                balance = account.opening_stock + sum(m.quantity_change for m in FinishedStockMovement.objects.all())
-                if values["bags_loaded"] > balance:
-                    return Response({"error": "Not enough finished stock for this dispatch."}, status=status.HTTP_400_BAD_REQUEST)
-                dispatch = serializer.save()
-                truck.status = "on_trip"
-                truck.save(update_fields=["status"])
-                FinishedStockMovement.objects.create(date=dispatch.date, movement_type="truck_dispatch", quantity_change=-dispatch.bags_loaded, balance_after=balance - dispatch.bags_loaded, reference=dispatch.dispatch_number, reason=f"Dispatched {truck.truck_code} ({dispatch.driver_name}) to {dispatch.destination}", recorded_by=request.data.get("recorded_by", ""))
-        except IntegrityError:
-            return Response({"dispatch_number": "This dispatch number already exists."}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(DispatchRecordSerializer(dispatch).data, status=status.HTTP_201_CREATED)
+        from .distribution import load
+        return load(request)
     dispatch = get_object_or_404(DispatchRecord.objects.select_related("truck"), pk=request.data.get("id"))
+    if dispatch.trip_number:
+        return Response({"error": "Use daily settlement for this trip."}, status=400)
     if dispatch.reconciliation is not None:
         return Response({"error": "This dispatch has already been reconciled."}, status=status.HTTP_409_CONFLICT)
     rec = request.data.get("reconciliation")
@@ -819,6 +795,8 @@ def dispatch_list(request):
     if bags_sold and driver is None:
         return Response({"driver": "The dispatch driver is missing from the fleet register."}, status=status.HTTP_400_BAD_REQUEST)
     stock_difference = dispatch.bags_loaded - bags_sold - returned - int(rec.get("damagedBags", 0)) - int(rec.get("otherAdjustments", 0))
+    if stock_difference < 0:
+        return Response({"error":"Allocated bags exceed this load."}, status=400)
     expected_revenue = Decimal(bags_sold) * dispatch.selling_price_per_bag
     accounted_revenue = Decimal(str(rec.get("cashCollected", 0))) + Decimal(str(rec.get("bankTransfersReceived", 0))) + Decimal(str(rec.get("creditSalesAmount", 0)))
     cash_difference = expected_revenue - accounted_revenue

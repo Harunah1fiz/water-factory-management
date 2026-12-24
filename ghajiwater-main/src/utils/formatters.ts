@@ -20,6 +20,35 @@ export function formatNaira(amount: number, showDecimals = false): string {
   return `${isNegative ? '-' : ''}₦${formatted}`;
 }
 
+export function formatCompactNaira(amount: number): string {
+  const isNegative = amount < 0;
+  const abs = Math.abs(amount);
+  if (abs < 1000) return formatNaira(amount);
+
+  const units = [
+    { value: 1_000_000_000, suffix: 'B' },
+    { value: 1_000_000, suffix: 'M' },
+    { value: 1_000, suffix: 'K' },
+  ];
+  const unit = units.find(({ value }) => abs >= value);
+  if (!unit) return formatNaira(amount);
+
+  let scaled = abs / unit.value;
+  let suffix = unit.suffix;
+  if (Number(scaled.toFixed(1)) >= 1000 && suffix === 'K') {
+    scaled = abs / 1_000_000;
+    suffix = 'M';
+  } else if (Number(scaled.toFixed(1)) >= 1000 && suffix === 'M') {
+    scaled = abs / 1_000_000_000;
+    suffix = 'B';
+  }
+
+  const formatted = scaled.toLocaleString('en-NG', {
+    maximumFractionDigits: 1,
+  });
+  return `${isNegative ? '-' : ''}₦${formatted}${suffix}`;
+}
+
 export function formatNumber(value: number, decimals = 0): string {
   return value.toLocaleString('en-NG', {
     minimumFractionDigits: decimals,

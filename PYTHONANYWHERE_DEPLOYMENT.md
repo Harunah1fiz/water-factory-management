@@ -187,3 +187,29 @@ Return to the **Web** tab and click **Reload**. Visit `https://YOUR_USERNAME.pyt
 - **API/database errors after deployment:** inspect the error log, confirm the WSGI database path is writable and matches the migration command path, then run `showmigrations`. Back up before any recovery operation; do not delete the SQLite database or migrations.
 - **Large/slow SQLite writes:** keep SQLite for a small, low-concurrency deployment. Back up first and evaluate the PythonAnywhere MySQL service before migrating if simultaneous writes become frequent.
 - **Vite build fails locally:** use Node.js 20.19+ or 22.12+, run `npm ci` from `ghajiwater-main`, and review the first build error rather than uploading an old bundle.
+
+## 11. Existing factory upgrade: daily truck distribution (core 0013 and 0014)
+
+This is an upgrade, not a fresh installation. Do not run database reset, seed, fake migration or initial-user commands.
+
+1. Rehearse first on a private, separate copy of the live SQLite database and the same Django environment as production. Check the configured database name: the console does not automatically inherit the WSGI environment. Check whether the source has core 0012 or 0013 applied. Apply outstanding migrations in sequence, without faking 0013. Record finished stock, historic truck receipts, legacy dispatch counts and open trips. Check for conflicting truck/driver assignments; the truck's assigned driver is used for new trips.
+2. Release the Django source, migration and matching built frontend together. To rebuild locally, run `npm run lint` then `npm run build` in the frontend directory. Do not include the local SQLite file.
+3. At cutover stop writes and take a new, verified SQLite backup outside the checkout. With the correct virtual environment and WSGI variables exported, from the backend directory:
+
+   ```bash
+   python manage.py check --deploy
+   python manage.py showmigrations core
+   python manage.py migrate --plan
+   # Review the plan and the DB path before running:
+   python manage.py migrate --noinput
+   python manage.py collectstatic --noinput
+   ```
+
+4. Reload the web application, refresh all browser tabs and compare historical records, financial totals and stock against the backup before reopening for staff. Unreconciled legacy estimates are not booked as actual expenses. Previous capacity is unknown for legacy trips. A manager or owner should close open legacy trips through **Close legacy trip**; never re-dispatch them.
+5. Under **Trucks & Dispatch → Fleet, routes & rates**, verify drivers, assignments and capacities, enter real routes and prices, and check both commission rules (initially ₦3 per sold bag each). No route prices are inferred from historical free text. Verify role restrictions with actual staff profiles in staging.
+6. **Record Individual Trip** deducts only new stock. **Complete trip** records sold, returned, damaged, missing and carried stock. Keep bags on board only when they will leave on another trip; return good bags at the final stop if unloaded. Only save a draft after the last trip: a draft locks that truck/day against new trips. Select truck and Lagos date, reconcile, submit and finalize. Use **Refresh** to pick up another staff member's updates. Transfers and customer credit reduce physical cash due. Enter deductions only once and use receipt references; without a shared reference the system cannot identify independently retyped expenses.
+7. **Record Daily Distribution** is for cumulative entry, not a second sale. After completing any open trips, choose the truck and business date. Enter the whole day, including recorded trips. The form shows what has already been posted and what will change. Use one cumulative line per route and actual price. Leave unknown trip counts blank. Only management can backdate or override prices. No internet is needed to keep a paper log; reconnect before entering the day in the app.
+8. **Save Distribution** posts stock only. To also submit the financial statement, select **Reconcile and submit now** and enter deductions and receipts. Otherwise choose **Reconcile** from the saved row later. Daily entry closes individual loading for that date. Use **View** to inspect real trips; do not manufacture trips for bulk-only days.
+9. Only owners void statements. Voiding releases the trips, not inventory. For an incorrect daily total, after voiding any active statement, an owner or manager uses **Correct** and supplies a reason. This preserves the original version and posts only the stock difference. Totals cannot erase completed trip quantities. Investigate conflicting source records and later opening balances rather than entering a second sale. Never repost a truck sale as a direct sale.
+
+Rollback: keep writes stopped. If no new operations have occurred, restore the verified pre-upgrade backup with the previous code and static bundle, reload and recheck totals. After new operations, preserve the current database and reconcile/export those changes before recovery; do not reverse 0013 or 0014 or restore an older database over new business records.
