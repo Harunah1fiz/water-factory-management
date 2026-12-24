@@ -6,7 +6,7 @@ This guide deploys the existing React/Vite interface and Django API on one Pytho
 
 - Keep a separate backup of any local business database. Never upload a real SQLite database to GitHub. Production's SQLite file is placed outside the Git checkout so `git pull` cannot replace/delete it.
 - The repository's `backend/db.sqlite3` was already tracked. `.gitignore` cannot stop Git from tracking an existing file. Before committing, run `git rm --cached backend/db.sqlite3` (this keeps the local file) and verify `git status`. Rotate any secret that has ever been used outside development; the previous development key was in the repository.
-- Migrations `0001`–`0012` are additive and must be kept. Do not delete migrations or run `flush`/database reset commands.
+- Migrations are additive and must be kept. Do not delete migrations or use Django's generic `flush`; for an intentional production data reset that preserves accounts, follow the guarded procedure in section 12.
 - PythonAnywhere's free account uses its provided `yourusername.pythonanywhere.com` address. It is sufficient for a first deployment; the free tier has resource/usage limits and is not intended for high write concurrency. This app currently uses SQLite. Keep the database on PythonAnywhere's filesystem and back it up regularly; consider PythonAnywhere MySQL later only if it is available on your plan and concurrent writes become a problem (do not assume MySQL is enabled on a free account).
 - The frontend currently has no URL-based page router, no actual upload endpoint/model, and no media files to map. Existing in-app page navigation remains unchanged. `/some/path` refreshes return the SPA entry point, but do not create new application pages.
 
@@ -213,3 +213,41 @@ This is an upgrade, not a fresh installation. Do not run database reset, seed, f
 9. Only owners void statements. Voiding releases the trips, not inventory. For an incorrect daily total, after voiding any active statement, an owner or manager uses **Correct** and supplies a reason. This preserves the original version and posts only the stock difference. Totals cannot erase completed trip quantities. Investigate conflicting source records and later opening balances rather than entering a second sale. Never repost a truck sale as a direct sale.
 
 Rollback: keep writes stopped. If no new operations have occurred, restore the verified pre-upgrade backup with the previous code and static bundle, reload and recheck totals. After new operations, preserve the current database and reconcile/export those changes before recovery; do not reverse 0013 or 0014 or restore an older database over new business records.
+
+## 12. Intentional production reset while preserving accounts
+
+This permanently removes business data, admin history, and active sessions. It preserves Django users, `StaffMember` profiles and roles, groups, permissions, content types, and the schema/migration history. Do not use this as a rollback or migration repair.
+
+1. Stop staff writes and make a fresh, verified SQLite backup outside the repository. Confirm the production database path in the PythonAnywhere WSGI file.
+2. Push and pull the version containing `core/management/commands/reset_business_data.py`. Activate the web app's virtualenv and enter the backend directory:
+
+   ```bash
+   workon anasam-water
+   cd ~/Anasam-Table-Water/backend
+   ```
+
+3. Export the exact `DJANGO_DATABASE_NAME` value from WSGI into this console. The shell does not inherit WSGI variables. Then apply the pending migration and collect static files. Migration `0016` changes the default only; an existing stock-account row is unchanged until the reset deletes it.
+
+   ```bash
+   export DJANGO_DATABASE_NAME="/home/YOUR_USERNAME/.local/share/anasam/db.sqlite3"
+   python manage.py migrate
+   python manage.py collectstatic --noinput
+   ```
+
+4. Run the command with no options first. This is a dry run: it prints the database path and record counts without deleting anything. Stop if that path or the counts do not match production:
+
+   ```bash
+   python manage.py reset_business_data
+   ```
+
+5. Only after verifying the dry run, rerun with the exact path it printed and the required confirmation token:
+
+   ```bash
+   python manage.py reset_business_data \
+     --confirm RESET-BUSINESS-DATA \
+     --confirm-db "/home/YOUR_USERNAME/.local/share/anasam/db.sqlite3"
+   ```
+
+   The command uses a transaction and refuses a path mismatch or protected records it cannot safely remove. If it reports an error, do not bypass it with SQL.
+
+6. Re-enter the factory configuration, routes, trucks, drivers, and business records as needed. The finished-stock account is lazily recreated with an opening stock of zero bags. Petty cash starts with a zero opening balance. Run `python manage.py check`, confirm users can still sign in, then reload the web app.

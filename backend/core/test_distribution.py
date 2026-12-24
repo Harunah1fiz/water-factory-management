@@ -4,11 +4,17 @@ from django.test import TestCase, TransactionTestCase
 from django.contrib.auth import get_user_model
 from django.test import Client
 from .tests import authenticated_api_client
-from .models import DailySettlement, DispatchRecord, FinishedStockMovement
+from .models import (
+    DailySettlement,
+    DispatchRecord,
+    FinishedStockAccount,
+    FinishedStockMovement,
+)
 
 
 class DistributionTests(TestCase):
     def setUp(self):
+        FinishedStockAccount.objects.create(pk=1, opening_stock=3200)
         self.owner = authenticated_api_client("boss", "owner")
         self.staff = authenticated_api_client("desk", "dispatch")
         self.create("drivers", dict(external_id="D", name="Ada"))

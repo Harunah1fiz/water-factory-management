@@ -158,7 +158,7 @@ class Load(s.Serializer):
 
 def move(trip, delta, actor):
     account, _ = FinishedStockAccount.objects.select_for_update().get_or_create(
-        pk=1, defaults={"opening_stock": 3200}
+        pk=1, defaults={"opening_stock": 0}
     )
     balance = account.opening_stock + (
         FinishedStockMovement.objects.aggregate(total=Sum("quantity_change"))["total"]
@@ -702,7 +702,7 @@ def truck_stock(truck, before=None):
 def post_bulk_stock(record, load_delta, return_delta, preview):
     # Effective order is business date then posting id. Never rewrite prior movements.
     account, _ = FinishedStockAccount.objects.select_for_update().get_or_create(
-        pk=1, defaults={"opening_stock": 3200}
+        pk=1, defaults={"opening_stock": 0}
     )
     movements = FinishedStockMovement.objects
     balance = account.opening_stock + (

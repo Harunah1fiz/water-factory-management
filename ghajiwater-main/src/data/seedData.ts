@@ -538,7 +538,7 @@ export function createInitialSeedState(): FactoryState {
         notes: "Morning packing run; remaining 2,420 bags on floor.",
       },
     ],
-    finishedOpeningStock: 3200,
+    finishedOpeningStock: 0,
     finishedMovements: [
       {
         id: "fsm-1",

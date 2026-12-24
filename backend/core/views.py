@@ -610,7 +610,7 @@ def packing_session_list(request):
             batch = ProductionBatch.objects.select_for_update().get(pk=values["batch"].pk)
             if batch.packed_bags_so_far + amount > batch.accepted_bags:
                 return Response({"error": "Packed quantity exceeds accepted bags remaining in this batch."}, status=status.HTTP_400_BAD_REQUEST)
-            account, _ = FinishedStockAccount.objects.select_for_update().get_or_create(pk=1, defaults={"opening_stock": 3200})
+            account, _ = FinishedStockAccount.objects.select_for_update().get_or_create(pk=1, defaults={"opening_stock": 0})
             current = account.opening_stock + sum(m.quantity_change for m in FinishedStockMovement.objects.all())
             total_wage = (Decimal(amount) * values["rate_per_bag"]).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             session = serializer.save(batch=batch, total_wage=total_wage)
@@ -629,7 +629,7 @@ def packing_session_list(request):
 
 @api_view(["GET", "POST"])
 def finished_stock_ledger(request):
-    account, _ = FinishedStockAccount.objects.get_or_create(pk=1, defaults={"opening_stock": 3200})
+    account, _ = FinishedStockAccount.objects.get_or_create(pk=1, defaults={"opening_stock": 0})
     if request.method == "GET":
         movements = list(FinishedStockMovement.objects.order_by("date","pk"))
         balance = account.opening_stock
@@ -739,7 +739,7 @@ def direct_sale_list(request):
     delta = qty if values["is_return_or_refund"] else -qty
     try:
         with transaction.atomic():
-            account, _ = FinishedStockAccount.objects.select_for_update().get_or_create(pk=1, defaults={"opening_stock": 3200})
+            account, _ = FinishedStockAccount.objects.select_for_update().get_or_create(pk=1, defaults={"opening_stock": 0})
             movements = FinishedStockMovement.objects.all()
             balance = account.opening_stock + sum(m.quantity_change for m in movements)
             if balance + delta < 0:

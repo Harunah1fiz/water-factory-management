@@ -215,7 +215,7 @@ class PackingSession(models.Model):
 
 
 class FinishedStockAccount(models.Model):
-    opening_stock = models.PositiveIntegerField(default=3200)
+    opening_stock = models.PositiveIntegerField(default=0)
 
 
 class FinishedStockMovement(models.Model):
